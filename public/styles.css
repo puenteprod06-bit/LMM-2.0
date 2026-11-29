@@ -558,6 +558,32 @@ body:has(.pos-layout){
   object-fit:contain!important;
   padding:14px;
 }
+.pos-order-item{gap:10px;padding:8px 12px}
+.pos-cart-thumb{
+  flex:0 0 44px;
+  width:44px;
+  height:44px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  border-radius:10px;
+  border:1px solid rgba(197,160,89,.3);
+  background:#070c13;
+  overflow:hidden;
+}
+.pos-cart-thumb img{
+  display:block;
+  width:100%;
+  height:100%;
+  object-fit:cover!important;
+  object-position:center!important;
+}
+.pos-cart-thumb-placeholder img{
+  opacity:.28!important;
+  filter:grayscale(.7) brightness(.9);
+  object-fit:contain!important;
+  padding:4px;
+}
 .pos-card-badge{
   position:absolute;
   top:8px;

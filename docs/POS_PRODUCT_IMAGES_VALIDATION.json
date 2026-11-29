@@ -1,5 +1,5 @@
 {
-  "validacion": "Productos eliminados, imágenes por subcategoría y placeholder con logo",
+  "validacion": "Productos eliminados, imágenes por subcategoría, placeholder con logo e imágenes en el carrito",
   "fecha": "2026-11-29",
   "metodo": {
     "estado": "sintético en S.menuItems / S.subcategories / S.categories / S.currentOrder",
@@ -58,6 +58,27 @@
       "opacity": "0.24",
       "objectFit": "contain",
       "natural": "736x550"
+    },
+    "carrito": {
+      "miniaturas": "44x44",
+      "fuentesVerificadas": [
+        "/assets/productos/hamburguesa-simple.jpg",
+        "/assets/productos/Pizza-grande.jpg",
+        "imagen personalizada de inventario",
+        "logo atenuado para producto sin imagen"
+      ],
+      "objectFitImagenReal": "cover",
+      "objectFitPlaceholder": "contain",
+      "opacidadImagenReal": "1",
+      "opacidadPlaceholder": "0.28",
+      "persisteTrasRenderCart": true,
+      "agregarProductoPorModal": "mismo src que la tarjeta",
+      "agregarInventarioPorModal": "mismo src que la tarjeta",
+      "desbordeFila": "0x0",
+      "viewport390x844": {
+        "miniatura": "44x44",
+        "desbordeFila": "0x0"
+      }
     },
     "erroresPropiosDeConsola": []
   },

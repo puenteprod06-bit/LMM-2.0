@@ -136,6 +136,17 @@ describe('UI de Venta', () => {
     }
   });
 
+  test('el carrito muestra la misma imagen del producto en cada ítem', () => {
+    expect(VENTA_SRC).toContain('function posCartItemImageHTML');
+    expect(VENTA_SRC.split('${posCartItemImageHTML(t)}').length - 1).toBe(2);
+    expect(VENTA_SRC).toContain('getProductImagePriority({type:type,origId:origId})');
+    expect(CSS_SRC).toContain('.pos-cart-thumb{');
+    expect(CSS_SRC).toContain('.pos-cart-thumb img');
+    expect(CSS_SRC).toContain('object-fit:cover!important');
+    expect(CSS_SRC).toContain('.pos-cart-thumb-placeholder img');
+    expect(CSS_SRC).toContain('opacity:.28!important');
+  });
+
   test('productos eliminados no se muestran ni se pueden agregar desde el POS', () => {
     expect(VENTA_SRC).toContain('S.menuItems.filter(t=>t.available&&!t.deleted)');
     expect(VENTA_SRC).toContain('if(!e||!e.available||e.deleted)return;');

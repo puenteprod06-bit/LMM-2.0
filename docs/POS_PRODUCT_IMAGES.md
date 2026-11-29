@@ -33,6 +33,12 @@ La comparación ignora mayúsculas, acentos y puntuación. Se tiene en cuenta el
 | `Pizza-grande.jpg` | pizza grande, pizza familiar, pizza grande familiar, pizza 1 kilo, pizza kilo, pizza grande kilo, pizza grande 1 kilo |
 | `Pizza-chica.jpg` | pizza chica, pizza pequeña, pizza pequeño, pizza individual, pizza mini, pizza, pizza chica personal |
 
+## Imágenes en el carrito
+
+Cada fila del carrito usa la misma resolución de imagen que la tarjeta: la miniatura de 44×44 px muestra la imagen del producto, inventario, subcategoría o categoría que corresponda. Si no hay imagen, muestra el logo atenuado (o el placeholder por defecto) con `opacity: .28` y `object-fit: contain`. Esto aplica tanto al panel del carrito como al resumen de una orden existente.
+
+El carrito no modifica precios, cantidades ni cálculos: solo agrega la miniatura visual a la fila que ya existía con nombre y valor.
+
 ## Productos eliminados
 
 El Punto de Venta filtra `deleted` en `getPOSItems()` y en las funciones de agregado al carrito. Un producto eliminado deja de mostrarse en la grilla y en la búsqueda aunque quede una copia vieja en el estado local.
@@ -43,4 +49,5 @@ El Punto de Venta filtra `deleted` en `getPOSItems()` y en las funciones de agre
 - Las pizzas con subcategoría `grande` o `chica` usan su imagen correspondiente automáticamente.
 - Un producto sin imagen y sin logo cargado muestra el placeholder por defecto atenuado.
 - Las imágenes se sirven desde `/assets/productos/...` y ocupan el 50% de la card con `object-fit: cover`.
+- El carrito muestra la misma imagen de la tarjeta en una miniatura de 44×44 px, sin tocar el cálculo de la orden.
 - Evidencia de la validación sintética: `docs/POS_PRODUCT_IMAGES_VALIDATION.json`.
