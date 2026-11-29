@@ -1,6 +1,6 @@
 /**
- * Regresión del fondo global: la foto debe verse más sólida en todas las
- * secciones, sin perder el efecto vidrio de paneles y tarjetas.
+ * Regresión del fondo global: la foto debe verse más oscura/opaca en todas
+ * las secciones, sin perder el efecto vidrio de paneles y tarjetas.
  */
 const fs = require('fs');
 const path = require('path');
@@ -33,28 +33,28 @@ describe('Fondo global', () => {
     expect(posBody).not.toContain('linear-gradient(135deg,#0b1018 0%,#111a28 100%)');
   });
 
-  test('el velo es mucho más transparente en tema claro y oscuro', () => {
-    expect(CSS_SRC).toContain('--g-overlay:linear-gradient(135deg,rgba(250,244,234,.28),rgba(235,228,216,.38))');
-    expect(CSS_SRC).toContain('--g-overlay:linear-gradient(135deg,rgba(8,12,20,.24),rgba(8,12,20,.34))');
-    expect(CSS_SRC).not.toContain('rgba(250,244,234,.62)');
-    expect(CSS_SRC).not.toContain('rgba(235,228,216,.78)');
-    expect(CSS_SRC).not.toContain('rgba(8,12,20,.72)');
-    expect(CSS_SRC).not.toContain('rgba(8,12,20,.86)');
+  test('el velo oscuro es mucho más opaco en tema claro y oscuro', () => {
+    expect(CSS_SRC).toContain('--g-overlay:linear-gradient(135deg,rgba(8,12,20,.78),rgba(8,12,20,.90))');
+    expect(CSS_SRC).toContain('--g-overlay:linear-gradient(135deg,rgba(8,12,20,.86),rgba(8,12,20,.96))');
+    expect(CSS_SRC).not.toContain('rgba(250,244,234,.28)');
+    expect(CSS_SRC).not.toContain('rgba(235,228,216,.38)');
+    expect(CSS_SRC).not.toContain('rgba(8,12,20,.24)');
+    expect(CSS_SRC).not.toContain('rgba(8,12,20,.34)');
   });
 
-  test('los paneles dejan ver más la foto sin perder el blur', () => {
-    expect(CSS_SRC).toContain('--g-fill:rgba(255,255,255,.38)');
-    expect(CSS_SRC).toContain('--g-fill-strong:rgba(255,255,255,.50)');
+  test('los paneles siguen legibles sobre el fondo oscuro sin perder el blur', () => {
+    expect(CSS_SRC).toContain('--g-fill:rgba(255,255,255,.72)');
+    expect(CSS_SRC).toContain('--g-fill-strong:rgba(255,255,255,.86)');
     expect(CSS_SRC).toContain('--g-fill:rgba(18,26,40,.28)');
     expect(CSS_SRC).toContain('--g-fill-strong:rgba(10,15,24,.42)');
     expect(CSS_SRC).toContain('--g-blur:blur(22px) saturate(160%)');
     expect(CSS_SRC).toContain('backdrop-filter:var(--g-blur)');
   });
 
-  test('las manchas de color ya no tapan la foto', () => {
-    expect(CSS_SRC).toContain('radial-gradient(700px 450px at 8% 4%,rgba(197,160,89,.16),transparent 62%)');
-    expect(CSS_SRC).toContain('radial-gradient(650px 450px at 96% 92%,rgba(214,96,60,.12),transparent 62%)');
-    expect(CSS_SRC).toContain('radial-gradient(700px 450px at 8% 4%,rgba(197,160,89,.12),transparent 62%)');
-    expect(CSS_SRC).toContain('radial-gradient(650px 450px at 96% 92%,rgba(214,96,60,.08),transparent 62%)');
+  test('las manchas de color no aclaran el fondo oscurecido', () => {
+    expect(CSS_SRC.split('radial-gradient(700px 450px at 8% 4%,rgba(197,160,89,.06),transparent 62%)').length - 1).toBe(3);
+    expect(CSS_SRC.split('radial-gradient(650px 450px at 96% 92%,rgba(214,96,60,.04),transparent 62%)').length - 1).toBe(3);
+    expect(CSS_SRC).not.toContain('radial-gradient(700px 450px at 8% 4%,rgba(197,160,89,.16),transparent 62%)');
+    expect(CSS_SRC).not.toContain('radial-gradient(650px 450px at 96% 92%,rgba(214,96,60,.12),transparent 62%)');
   });
 });

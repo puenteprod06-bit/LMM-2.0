@@ -209,13 +209,13 @@
    No toca el layout. Para quitarla, borrá desde este comentario.
    ============================================================ */
 :root{
-  --g-fill:rgba(255,255,255,.38);
-  --g-fill-strong:rgba(255,255,255,.50);
+  --g-fill:rgba(255,255,255,.72);
+  --g-fill-strong:rgba(255,255,255,.86);
   --g-line:rgba(255,255,255,.65);
   --g-hi:inset 0 1px 0 rgba(255,255,255,.7);
   --g-shadow:0 10px 36px rgba(31,38,60,.22);
   --g-blur:blur(22px) saturate(160%);
-  --g-overlay:linear-gradient(135deg,rgba(250,244,234,.28),rgba(235,228,216,.38));
+  --g-overlay:linear-gradient(135deg,rgba(8,12,20,.78),rgba(8,12,20,.90));
 }
 [data-theme=dark]{
   --g-fill:rgba(18,26,40,.28);
@@ -223,15 +223,15 @@
   --g-line:rgba(255,255,255,.12);
   --g-hi:inset 0 1px 0 rgba(255,255,255,.14);
   --g-shadow:0 12px 40px rgba(0,0,0,.45);
-  --g-overlay:linear-gradient(135deg,rgba(8,12,20,.24),rgba(8,12,20,.34));
+  --g-overlay:linear-gradient(135deg,rgba(8,12,20,.86),rgba(8,12,20,.96));
 }
 
 /* Fondo: foto + velo + manchas de color para que el blur se note */
 body{
   background-color:#0b1018;
   background-image:
-    radial-gradient(700px 450px at 8% 4%,rgba(197,160,89,.16),transparent 62%),
-    radial-gradient(650px 450px at 96% 92%,rgba(214,96,60,.12),transparent 62%),
+    radial-gradient(700px 450px at 8% 4%,rgba(197,160,89,.06),transparent 62%),
+    radial-gradient(650px 450px at 96% 92%,rgba(214,96,60,.04),transparent 62%),
     var(--g-overlay),
     url('assets/fondo.jpg');
   background-size:auto,auto,auto,cover;
@@ -240,8 +240,8 @@ body{
   background-attachment:fixed;
 }
 [data-theme=dark] body{background-image:
-    radial-gradient(700px 450px at 8% 4%,rgba(197,160,89,.12),transparent 62%),
-    radial-gradient(650px 450px at 96% 92%,rgba(214,96,60,.08),transparent 62%),
+    radial-gradient(700px 450px at 8% 4%,rgba(197,160,89,.06),transparent 62%),
+    radial-gradient(650px 450px at 96% 92%,rgba(214,96,60,.04),transparent 62%),
     var(--g-overlay),
     url('assets/fondo.jpg');
   background-size:auto,auto,auto,cover;
@@ -489,8 +489,8 @@ body{padding-top:var(--titlebar-h)}
 body:has(.pos-layout){
   background-color:#0b1018!important;
   background-image:
-    radial-gradient(700px 450px at 8% 4%,rgba(197,160,89,.12),transparent 62%),
-    radial-gradient(650px 450px at 96% 92%,rgba(214,96,60,.08),transparent 62%),
+    radial-gradient(700px 450px at 8% 4%,rgba(197,160,89,.06),transparent 62%),
+    radial-gradient(650px 450px at 96% 92%,rgba(214,96,60,.04),transparent 62%),
     var(--g-overlay),
     url('assets/fondo.jpg')!important;
   background-size:auto,auto,auto,cover!important;
