@@ -58,7 +58,11 @@ if (!gotTheLock) {
       // si solo enfocamos la ventana vieja, no se ven los cambios del repo.
       if (!app.isPackaged && mainWindow.webContents) {
         logger.info('[Dev] Recargando ventana por segundo inicio (npm start)');
-        mainWindow.webContents.reloadIgnoringCache();
+        const wc = mainWindow.webContents;
+        const clear = wc.session ? wc.session.clearCache() : Promise.resolve();
+        clear.then(() => wc.reloadIgnoringCache()).catch(err => {
+          logger.warn(`[Dev] No se pudo limpiar caché al recargar: ${err.message}`);
+        });
       }
     }
   });
@@ -290,7 +294,18 @@ function createMainWindow() {
     app.quit();
   });
 
-  mainWindow.loadURL('http://localhost:3000').catch(err => {
+  // En desarrollo: limpiar la caché HTTP y usar una URL única. Sin esto,
+  // Chromium puede servir un index.html/pos-*.js viejo desde el disco y
+  // parece que `npm start` "no toma" los cambios del repo.
+  const appUrl = app.isPackaged
+    ? 'http://localhost:3000'
+    : `http://localhost:3000/?v=${Date.now()}`;
+  const loadApp = () => mainWindow.loadURL(appUrl);
+  const readyToLoad = !app.isPackaged && mainWindow.webContents.session
+    ? mainWindow.webContents.session.clearCache().then(loadApp)
+    : loadApp();
+
+  readyToLoad.catch(err => {
     logger.error('Error en loadURL:', err);
     dialog.showErrorBox('Error de carga', 'No se pudo cargar la aplicación.');
     app.quit();
