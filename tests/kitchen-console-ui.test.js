@@ -180,6 +180,7 @@ describe('Consola de Cocina / Bar', () => {
     expect(CSS_SRC).toContain('.kds-item__btn--prep{');
     expect(CSS_SRC).toContain('.kds-bulk--ready{');
     expect(CSS_SRC).toContain('.kds-display__header{');
+    expect(CSS_SRC).toMatch(/\.kds-card__place\{\s*font-size:1\.18rem/);
     expect(CSS_SRC).toContain('@keyframes kds-card-alert{');
   });
 });

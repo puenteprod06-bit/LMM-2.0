@@ -1122,8 +1122,8 @@ body:has(.pos-layout){
   position:absolute;
   left:50%;
   top:50%;
-  width:74px;
-  height:56px;
+  width:84px;
+  height:66px;
   transform:translate(-50%,-50%);
   border-radius:12px;
   display:flex;
@@ -1136,7 +1136,7 @@ body:has(.pos-layout){
   box-shadow:0 0 0 4px rgba(7,12,19,.55),inset 0 1px 0 rgba(255,255,255,.07);
 }
 .table-miniplan__surface .tnum{
-  font-size:1.6rem!important;
+  font-size:2rem!important;
   font-weight:900!important;
   line-height:1!important;
   color:#f5ecd9!important;
@@ -1283,8 +1283,8 @@ body:has(.pos-layout){
   .table-card:not(.is-caja){min-height:224px!important;padding:12px 8px!important}
   .table-miniplan{max-width:130px;height:88px}
   .table-miniplan__chair{width:18px;height:10px}
-  .table-miniplan__surface{width:64px;height:48px}
-  .table-miniplan__surface .tnum{font-size:1.35rem!important}
+  .table-miniplan__surface{width:72px;height:56px}
+  .table-miniplan__surface .tnum{font-size:1.55rem!important}
 }
 /* Cocina / Bar — consola KDS oscura/dorada */
 .kds-console{
@@ -1404,7 +1404,7 @@ body:has(.pos-layout){
   font-size:.68rem;font-weight:900;letter-spacing:1px;color:#c5a059;
 }
 .kds-card__place{
-  font-size:1rem;font-weight:900;color:#f7f9fc;
+  font-size:1.18rem;font-weight:900;color:#f7f9fc;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
 .kds-card__headmeta{display:flex;align-items:center;gap:8px;flex:none}
