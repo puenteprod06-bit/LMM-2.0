@@ -183,6 +183,12 @@ describe('Consola de Cocina / Bar', () => {
     expect(CSS_SRC).toContain('.kds-card__place-label{');
     expect(CSS_SRC).toContain('.kds-card__table-num{');
     expect(CSS_SRC).toMatch(/\.kds-card__table-num\{[\s\S]*?font-size:2rem/);
+    // "Mesa" y el número deben tener el mismo tamaño.
+    expect(CSS_SRC).toMatch(/\.kds-card__place-label\{[\s\S]*?font-size:2rem/);
+    // Los productos van a la izquierda: la regla vieja traía flex-direction:column
+    // y align-items:center, que centraba cada producto dentro de la comanda.
+    expect(CSS_SRC).toMatch(/\.kitchen-item\.kds-item\{[\s\S]*?flex-direction:row/);
+    expect(CSS_SRC).toMatch(/\.kitchen-item\.kds-item\{[\s\S]*?text-align:left/);
     expect(CSS_SRC).toContain('@keyframes kds-card-alert{');
   });
 });
