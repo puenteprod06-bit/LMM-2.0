@@ -54,6 +54,12 @@ if (!gotTheLock) {
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.focus();
+      // En desarrollo, un `npm start` con la app abierta debe recargar:
+      // si solo enfocamos la ventana vieja, no se ven los cambios del repo.
+      if (!app.isPackaged && mainWindow.webContents) {
+        logger.info('[Dev] Recargando ventana por segundo inicio (npm start)');
+        mainWindow.webContents.reloadIgnoringCache();
+      }
     }
   });
 }
