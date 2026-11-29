@@ -1404,13 +1404,21 @@ body:has(.pos-layout){
   font-size:.68rem;font-weight:900;letter-spacing:1px;color:#c5a059;
 }
 .kds-card__place{
+  display:inline-flex;align-items:center;gap:6px;
   font-size:1rem;font-weight:900;color:#f7f9fc;
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  overflow:hidden;white-space:nowrap;
+}
+.kds-card__place-label{
+  font-size:.78rem;font-weight:900;letter-spacing:.8px;text-transform:uppercase;
+  color:#b9c6d4;
 }
 .kds-card__table-num{
-  display:inline-block;margin-left:4px;
-  font-size:1.55rem;font-weight:900;line-height:1;letter-spacing:.5px;
-  color:#f3d494;vertical-align:-2px;
+  display:inline-flex;align-items:center;justify-content:center;
+  min-width:34px;height:34px;padding:0 7px;
+  font-size:2rem;font-weight:900;line-height:1;letter-spacing:.5px;
+  color:#1a1206;border-radius:8px;
+  background:linear-gradient(135deg,#f5c16a,#c5a059);
+  box-shadow:0 2px 8px rgba(0,0,0,.35);
 }
 .kds-card__headmeta{display:flex;align-items:center;gap:8px;flex:none}
 .kds-card__summary{

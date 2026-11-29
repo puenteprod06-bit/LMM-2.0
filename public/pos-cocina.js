@@ -68,7 +68,7 @@ function renderKitchen(){
       const mins=Math.floor((Date.now()-o.createdAt)/6e4);
       const table=S.tables.find(t=>t.id===o.tableId);
       const placeHtml="dine-in"===o.type
-        ? `Mesa <strong class="kds-card__table-num">${escapeHtml(String(table?.numero||o.tableId||"-"))}</strong>`
+        ? `<span class="kds-card__place-label">Mesa</span><strong class="kds-card__table-num">${escapeHtml(String(table?.numero||o.tableId||"-"))}</strong>`
         : o.type.toUpperCase();
       const pendingCount=items.filter(i=>"pending"===(i.status||"pending")).length;
       const preparingCount=items.filter(i=>"preparing"===i.status).length;
