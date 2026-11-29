@@ -101,7 +101,7 @@ describe('Consola de Cocina / Bar', () => {
 
     expect(html()).toContain('class="kitchen-card kds-card kds-card--bar kds-blink"');
     expect(html()).toContain('class="kds-card__rail"');
-    expect(html()).toContain('class="kds-card__place">Mesa 7</span>');
+    expect(html()).toContain('class="kds-card__place">Mesa <strong class="kds-card__table-num">7</strong></span>');
     expect(html()).toContain('class="timer kds-card__timer" style="margin:0">16m</span>');
     expect(html()).toContain('class="kds-card__num">#101</span>');
     expect(html()).toContain('class="ki-name kds-item__name">&lt;Hamburguesa&gt; &amp; Queso</span>');
@@ -180,7 +180,8 @@ describe('Consola de Cocina / Bar', () => {
     expect(CSS_SRC).toContain('.kds-item__btn--prep{');
     expect(CSS_SRC).toContain('.kds-bulk--ready{');
     expect(CSS_SRC).toContain('.kds-display__header{');
-    expect(CSS_SRC).toMatch(/\.kds-card__place\{\s*font-size:1\.18rem/);
+    expect(CSS_SRC).toContain('.kds-card__table-num{');
+    expect(CSS_SRC).toMatch(/\.kds-card__table-num\{[\s\S]*?font-size:1\.55rem/);
     expect(CSS_SRC).toContain('@keyframes kds-card-alert{');
   });
 });

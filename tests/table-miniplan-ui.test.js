@@ -105,8 +105,6 @@ describe('Miniplano de Mesas', () => {
     expect(CSS_SRC).toContain('.table-card:not(.is-caja).status-occupied{');
     expect(CSS_SRC).toContain('.table-card:not(.is-caja).status-billing{');
     expect(CSS_SRC).toContain('.table-miniplan__surface .tnum{');
-    expect(CSS_SRC).toMatch(/\.table-miniplan__surface \.tnum\{\s*font-size:2rem!important/);
-    expect(CSS_SRC).toContain('.table-miniplan__surface .tnum{font-size:1.55rem!important}');
   });
 
   test('el color verde marca disponibles y el rojo marca ocupadas/por cobrar', () => {

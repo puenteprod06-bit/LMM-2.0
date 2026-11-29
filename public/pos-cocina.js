@@ -67,7 +67,9 @@ function renderKitchen(){
 
       const mins=Math.floor((Date.now()-o.createdAt)/6e4);
       const table=S.tables.find(t=>t.id===o.tableId);
-      const place="dine-in"===o.type?"Mesa "+(table?.numero||o.tableId||"-"):o.type.toUpperCase();
+      const placeHtml="dine-in"===o.type
+        ? `Mesa <strong class="kds-card__table-num">${escapeHtml(String(table?.numero||o.tableId||"-"))}</strong>`
+        : o.type.toUpperCase();
       const pendingCount=items.filter(i=>"pending"===(i.status||"pending")).length;
       const preparingCount=items.filter(i=>"preparing"===i.status).length;
       const readyCount=items.filter(i=>"ready"===i.status).length;
@@ -87,7 +89,7 @@ function renderKitchen(){
           <header class="kitchen-card-header ${o.status} kds-card__header" onclick="window._kitchenCardCollapsed=window._kitchenCardCollapsed||{}; window._kitchenCardCollapsed[${o.id}]=!window._kitchenCardCollapsed[${o.id}]; render()">
             <div class="kds-card__id">
               <span class="kds-card__num">#${o.id}</span>
-              <span class="kds-card__place">${place}</span>
+              <span class="kds-card__place">${placeHtml}</span>
             </div>
             <div class="kds-card__headmeta">
               ${collapsed?`<span class="kds-card__summary">${items.length} items · ${readyCount}✓</span>`:""}
