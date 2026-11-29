@@ -584,6 +584,31 @@ body:has(.pos-layout){
   object-fit:contain!important;
   padding:4px;
 }
+.menu-product-thumb{
+  flex:0 0 40px;
+  width:40px;
+  height:40px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  border-radius:10px;
+  border:1px solid rgba(197,160,89,.3);
+  background:#070c13;
+  overflow:hidden;
+}
+.menu-product-thumb img{
+  display:block;
+  width:100%;
+  height:100%;
+  object-fit:cover!important;
+  object-position:center!important;
+}
+.menu-product-thumb img[data-placeholder]{
+  opacity:.28!important;
+  filter:grayscale(.7) brightness(.9);
+  object-fit:contain!important;
+  padding:4px;
+}
 .pos-card-badge{
   position:absolute;
   top:8px;

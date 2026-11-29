@@ -1,5 +1,5 @@
 {
-  "validacion": "Productos eliminados, imágenes por subcategoría, placeholder con logo e imágenes en el carrito",
+  "validacion": "Productos eliminados, imágenes por subcategoría, placeholder con logo, imágenes en el carrito y en Menú; categorías de Menú filtran sin ir a Venta",
   "fecha": "2026-11-29",
   "metodo": {
     "estado": "sintético en S.menuItems / S.subcategories / S.categories / S.currentOrder",
@@ -79,6 +79,38 @@
         "miniatura": "44x44",
         "desbordeFila": "0x0"
       }
+    },
+    "menu": {
+      "categoriaHamburguesa": {
+        "paginaTrasTocar": "menu",
+        "grillaDeVentaPresente": false,
+        "tabActiva": "hamburguesa",
+        "filasVisibles": ["METALICA SIMPLE", "METALICA DOBLE"],
+        "filasOcultas": ["Pizza Familiar", "Café"],
+        "subcategorias": ["Todos", "simple", "doble"]
+      },
+      "subcategoriaSimple": {
+        "pagina": "menu",
+        "filasVisibles": ["METALICA SIMPLE"]
+      },
+      "todos": {
+        "pagina": "menu",
+        "categoriaActiva": null,
+        "barraDeSubcategorias": "none",
+        "filasVisibles": 4
+      },
+      "miniaturas": "40x40",
+      "fuentesVerificadas": [
+        "/assets/productos/hamburguesa-simple.jpg",
+        "/assets/productos/hamburguesa-doble.jpg",
+        "logo atenuado para producto sin imagen"
+      ],
+      "objectFitImagenReal": "cover",
+      "objectFitPlaceholder": "contain",
+      "opacidadImagenReal": "1",
+      "opacidadPlaceholder": "0.28",
+      "emojiEnColumnaPLATO": false,
+      "desbordeFila": "0x0"
     },
     "erroresPropiosDeConsola": []
   },

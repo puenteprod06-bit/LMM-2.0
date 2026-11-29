@@ -39,6 +39,12 @@ Cada fila del carrito usa la misma resolución de imagen que la tarjeta: la mini
 
 El carrito no modifica precios, cantidades ni cálculos: solo agrega la miniatura visual a la fila que ya existía con nombre y valor.
 
+## Menú de administración
+
+Al tocar una categoría en la pantalla Menú, la tabla se filtra en el lugar y se muestran sus subcategorías. Ya no se llama a `renderPOS()` ni se cambia de sección. `Todos` vuelve a mostrar los productos completos.
+
+Cada plato del Menú reemplaza el emoji de la columna `PLATO` por una miniatura de 40×40 px con la misma imagen resuelta que Venta. Si no hay imagen, muestra el logo atenuado (`opacity: .28`, `object-fit: contain`).
+
 ## Productos eliminados
 
 El Punto de Venta filtra `deleted` en `getPOSItems()` y en las funciones de agregado al carrito. Un producto eliminado deja de mostrarse en la grilla y en la búsqueda aunque quede una copia vieja en el estado local.
@@ -50,4 +56,5 @@ El Punto de Venta filtra `deleted` en `getPOSItems()` y en las funciones de agre
 - Un producto sin imagen y sin logo cargado muestra el placeholder por defecto atenuado.
 - Las imágenes se sirven desde `/assets/productos/...` y ocupan el 50% de la card con `object-fit: cover`.
 - El carrito muestra la misma imagen de la tarjeta en una miniatura de 44×44 px, sin tocar el cálculo de la orden.
+- El Menú muestra la misma imagen en una miniatura de 40×40 px y sus categorías filtran sin salir de la pantalla.
 - Evidencia de la validación sintética: `docs/POS_PRODUCT_IMAGES_VALIDATION.json`.
