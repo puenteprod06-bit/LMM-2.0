@@ -1596,3 +1596,85 @@ body:has(.pos-layout){
   .kds-filter__row{gap:6px}
   .kds-area-btn,.kds-status-btn{font-size:.68rem;padding:8px 10px}
 }
+/* Agentes de inteligencia local */
+.agents-console{
+  display:flex;flex-direction:column;gap:18px;padding:22px;
+  border-radius:16px;border:1px solid rgba(197,160,89,.28);
+  background:linear-gradient(160deg,rgba(19,29,44,.96),rgba(8,13,21,.97));
+  box-shadow:0 12px 32px rgba(0,0,0,.32);color:#eaf0f6;
+}
+.agents-hero{
+  display:flex;align-items:center;justify-content:space-between;gap:16px;
+  padding:18px 20px;border-radius:12px;
+  background:linear-gradient(135deg,rgba(197,160,89,.18),rgba(197,160,89,.03));
+  border:1px solid rgba(197,160,89,.35);
+}
+.agents-hero h1{font-size:1.35rem;font-weight:900;color:#f7e2b8;letter-spacing:.3px}
+.agents-hero p{margin-top:5px;font-size:.82rem;color:#b9c6d4}
+.agents-hero__eyebrow{font-size:.68rem;font-weight:900;letter-spacing:1.2px;text-transform:uppercase;color:#c5a059}
+.agents-hero__icon{font-size:44px;color:rgba(197,160,89,.75)}
+.agents-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
+.agent-card{
+  display:flex;flex-direction:column;gap:9px;padding:16px;border-radius:12px;
+  background:linear-gradient(165deg,rgba(24,36,54,.96),rgba(10,16,25,.98));
+  border:1px solid rgba(255,255,255,.07);border-left:3px solid #c5a059;
+  transition:transform .18s,border-color .18s;
+}
+.agent-card:hover{transform:translateY(-2px);border-color:rgba(197,160,89,.45)}
+.agent-card__top{display:flex;align-items:center;justify-content:space-between}
+.agent-card__icon{font-size:28px;color:#f3d494}
+.agent-card__priority{
+  font-size:.62rem;font-weight:900;letter-spacing:1px;padding:3px 8px;border-radius:999px;
+  background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);color:#c6d2df;
+}
+.agent-card__priority--alta{color:#ffd08a;border-color:rgba(245,193,106,.45);background:rgba(245,193,106,.14)}
+.agent-card__priority--media{color:#8ec5ff;border-color:rgba(59,130,246,.4);background:rgba(59,130,246,.12)}
+.agent-card__priority--baja{color:#a7f3d0;border-color:rgba(52,211,153,.35);background:rgba(52,211,153,.1)}
+.agent-card h2{font-size:1rem;font-weight:900;color:#f7f9fc}
+.agent-card p{flex:1;font-size:.78rem;line-height:1.45;color:#aebbc9}
+.agent-card__btn{
+  display:flex;align-items:center;justify-content:center;gap:6px;
+  padding:9px 12px;border:0;border-radius:8px;cursor:pointer;
+  font-size:.74rem;font-weight:900;letter-spacing:.6px;color:#1a1206;
+  background:linear-gradient(135deg,#f5c16a,#c5a059);
+  box-shadow:0 4px 12px rgba(0,0,0,.3);
+}
+.agent-card__btn .material-symbols-rounded{font-size:18px}
+.agent-card__btn:disabled{opacity:.6;cursor:wait}
+.agent-card__btn.is-running .material-symbols-rounded{animation:kds-blink 1s infinite}
+.agent-result{
+  padding:18px 20px;border-radius:12px;
+  background:rgba(7,12,19,.72);border:1px solid rgba(197,160,89,.22);
+}
+.agent-result__head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.agent-result__agent{font-size:.95rem;font-weight:900;color:#f3d494}
+.agent-result__estado{
+  font-size:.62rem;font-weight:900;letter-spacing:1px;padding:3px 9px;border-radius:999px;
+  background:rgba(255,255,255,.07);color:#d7e0e9;
+}
+.agent-result__estado--ok{color:#86efac;background:rgba(34,197,94,.14)}
+.agent-result__estado--warning{color:#fcd34d;background:rgba(245,158,11,.16)}
+.agent-result__estado--error{color:#fca5a5;background:rgba(239,68,68,.16)}
+.agent-result__time{font-size:.68rem;color:#8795a6}
+.agent-result__resumen{font-size:.9rem;font-weight:700;color:#e7edf4;margin-bottom:10px}
+.agent-result__empty{font-size:.82rem;color:#94a3b8}
+.agent-result__empty--error{color:#fca5a5}
+.agent-hallazgos{list-style:none;display:flex;flex-direction:column;gap:6px}
+.agent-hallazgo{
+  display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;
+  padding:8px 10px;border-radius:8px;font-size:.8rem;
+  background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.06);
+}
+.agent-hallazgo__tipo{
+  font-size:.6rem;font-weight:900;letter-spacing:.8px;padding:2px 7px;border-radius:999px;
+  background:rgba(197,160,89,.16);color:#f3d494;
+}
+.agent-hallazgo--alerta .agent-hallazgo__tipo{background:rgba(239,68,68,.16);color:#fca5a5}
+.agent-hallazgo--pedido .agent-hallazgo__tipo{background:rgba(59,130,246,.16);color:#93c5fd}
+.agent-hallazgo__detalle{color:#dbe4ee}
+.agent-hallazgo__fuente{font-size:.65rem;color:#8494a7;margin-left:auto}
+@media (max-width:700px){
+  .agents-console{padding:14px}
+  .agents-hero{flex-direction:column;align-items:flex-start}
+  .agents-hero__icon{display:none}
+}

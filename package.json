@@ -59,6 +59,7 @@
       "package.json",
       "routes/**/*",
       "services/**/*",
+      "agents/**/*",
       "middleware/**/*",
       "public/**/*",
       "node_modules/**/*"

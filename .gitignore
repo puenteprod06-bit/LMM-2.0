@@ -9,6 +9,8 @@ telemetry-server/.env
 
 # Dependencias
 node_modules/
+__pycache__/
+*.pyc
 
 # Base de datos local (se genera en runtime)
 *.db

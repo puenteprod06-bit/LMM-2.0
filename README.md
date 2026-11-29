@@ -16,12 +16,17 @@ Supabase.
   validados; evidencia en `docs/POS_FOUR_BUGS_VALIDATION.json`.
 - Los productos del POS no muestran emojis: el campo `emoji` solo acepta nombres
   de iconos Material Symbols.
+- Panel **Agentes** (solo propietario): análisis locales de demanda, costos,
+  pedido sugerido, turnos y delivery. Solo leen la SQLite; no escriben ventas,
+  precios ni stock.
 
 ## Requisitos
 
 - Windows con Node.js y npm.
 - Electron 33 (Node 20 / ABI 130).
 - Módulos nativos compilados para Electron: `better-sqlite3`, `bcrypt`.
+- Python 3.10+ accesible en el PATH para el panel **Agentes**. Se puede
+  overridear con `LMM_AGENTS_PYTHON` (ruta al ejecutable).
 
 ## Instalación y arranque
 
@@ -50,7 +55,9 @@ Las credenciales **nunca** se versionan. Archivos ignorados por Git:
 Plantilla sin secretos: `.env.runtime.example`.
 
 Variables principales: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, campos Firebase,
-`PORT` y `LMM_INVENTORY_SYNC_V8`. El motor V8 solo arranca si están activadas
+`PORT` y `LMM_INVENTORY_SYNC_V8`. Para agentes: `LMM_AGENTS_PYTHON` (ejecutable)
+y `LMM_AGENTS_DB` (solo diagnóstico; por defecto se usa la base de la app).
+El motor V8 solo arranca si están activadas
 **las tres condiciones**: flag en `1`, `cloud_restaurant_id` configurado y
 credenciales Supabase completas. Detalle en
 `services/inventory-sync-v8/README.md`.
@@ -60,7 +67,7 @@ credenciales Supabase completas. Detalle en
 | Comando | Descripción |
 |---|---|
 | `npm start` | Inicia la app Electron. |
-| `npm test` | Suite completa (23 suites / 399 tests). |
+| `npm test` | Suite completa (33 suites / 464 tests). |
 | `npm run test:watch` | Tests en modo watch. |
 | `npm run rebuild` | Recompila módulos nativos para Electron. |
 | `npm run minify` | Minifica CSS y JS de `public/`. |

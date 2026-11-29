@@ -28,6 +28,7 @@ const customersRoutes = require('../../routes/customers');
 const inventoryRoutes = require('../../routes/inventory');
 const { tablesRouter, zonesRouter } = require('../../routes/tables');
 const { requireSession, requireOwner } = require('../../middleware/requireAuth');
+const agentsRoutes    = require('../../routes/agents');
 const errorHandler   = require('../../middleware/errorHandler');
 
 // ── Definiciones de tablas ──────────────────────────────────────
@@ -380,6 +381,9 @@ function buildTestApp({ withOwnerSession = true } = {}) {
     Validator,
     io:          null,
     splitAndPrint,
+    runAgent:    jest.fn().mockResolvedValue({
+      agente: 'demanda', version: '1.0', resumen: 'ok', hallazgos: [], estado: 'ok'
+    }),
   };
 
   const app = express();
@@ -417,9 +421,13 @@ function buildTestApp({ withOwnerSession = true } = {}) {
     app.use('/api/customers', customersRoutes(db, ctx));
   } catch (_) { /* opcional */ }
 
+  try {
+    app.use('/api/agents', agentsRoutes(db, ctx));
+  } catch (_) { /* opcional */ }
+
   app.use(errorHandler);
 
-  return { app, db, notifyChange };
+  return { app, db, notifyChange, ctx };
 }
 
 module.exports = { buildTestApp };

@@ -34,6 +34,8 @@ const ordersRoutes                                  = require('./routes/orders')
 const printerRoutes                                 = require('./routes/printer');
 const systemRoutes                                  = require('./routes/system');
 const mercadopagoRoutes                             = require('./routes/mercadopago');
+const agentsRoutes                                  = require('./routes/agents');
+const { runAgent }                                  = require('./services/agents');
 
 // ── CORS ──────────────────────────────────────────────────────
 const allowedOriginRegex = /^(https?:\/\/(?:localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[0-1])\.\d+\.\d+)(?::\d+)?)$/;
@@ -147,7 +149,8 @@ const ctx = {
   notifyChange,
   Validator,
   io,
-  splitAndPrint
+  splitAndPrint,
+  runAgent
 };
 
 // ── Registro de rutas ─────────────────────────────────────────
@@ -167,6 +170,7 @@ app.use('/api/orders',        ordersRoutes(db, ctx));
 app.use('/api/printer',       printerRoutes(db, ctx));
 app.use('/api/system',        systemRoutes(db, ctx));
 app.use('/api/mp',            mercadopagoRoutes(db, ctx));
+app.use('/api/agents',        agentsRoutes(db, ctx));
 
 // /api/printer-config — alias explicito para el panel de configuracion
 // Express Router no acepta paths que empiezan con '-', asi que lo manejamos aqui
