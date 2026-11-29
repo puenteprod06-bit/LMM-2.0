@@ -19,7 +19,7 @@ describe('Estilo del Menú', () => {
   });
 
   test('los modales del Menú usan una clase propia que no se filtra a otras pantallas', () => {
-    expect(UTILS_SRC).toContain('o.classList.remove("menu-modal","caja-central-modal")');
+    expect(UTILS_SRC).toContain('o.classList.remove("menu-modal")');
     expect(MENU_SRC.split('document.getElementById("modal").classList.add("menu-modal")').length - 1).toBe(4);
     expect(CSS_SRC).toContain('#modal.menu-modal{');
   });
