@@ -19,10 +19,18 @@ function loadBuildTableCard() {
     localStorage: { getItem: () => null },
     statusSpecialBg: {},
     statusSpecialBorder: {},
+    S: {
+      orders: [
+        { id: 101, tableId: 2, total: 250, items: [{ name: '<Pizza> & Queso', qty: 2 }] },
+        { id: 102, tableId: 3, total: 180, items: [{ name: 'Hamburguesa', qty: 1 }] },
+      ],
+    },
+    escapeHtml: (value) => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'),
+    fmt: (value) => `$ ${value}`,
   };
   vm.createContext(ctx);
   vm.runInContext(`${TABLES_SRC.slice(start, end)}\nthis.buildTableCard = buildTableCard;`, ctx);
-  return ctx.buildTableCard;
+  return { buildTableCard: ctx.buildTableCard, ctx };
 }
 
 function countChairs(html) {
@@ -30,7 +38,7 @@ function countChairs(html) {
 }
 
 describe('Miniplano de Mesas', () => {
-  const buildTableCard = loadBuildTableCard();
+  const { buildTableCard, ctx } = loadBuildTableCard();
 
   test('cada mesa lleva un miniplano con el número dentro de la superficie', () => {
     const html = buildTableCard({ id: 7, numero: 7, capacity: 4, status: 'free', zona: 'Salón' });
@@ -102,5 +110,49 @@ describe('Miniplano de Mesas', () => {
     expect(CSS_SRC).toContain('filter:saturate(.28) brightness(.62)');
     expect(CSS_SRC).toContain('opacity:.52!important');
     expect(CSS_SRC).toContain('.table-card:not(.is-caja).is-unusable .table-miniplan__chair{opacity:.5}');
+  });
+
+  test('al pasar el cursor por una mesa ocupada se ven sus pedidos', () => {
+    const occupied = buildTableCard({ id: 2, numero: 2, capacity: 4, status: 'occupied' });
+    const billing = buildTableCard({ id: 3, numero: 3, capacity: 4, status: 'billing' });
+    const free = buildTableCard({ id: 1, numero: 1, capacity: 4, status: 'free' });
+
+    expect(occupied).toContain('class="table-hover-card" role="tooltip"');
+    expect(occupied).toContain('Lo que pidieron · Mesa 2');
+    expect(occupied).toContain('&lt;Pizza&gt; &amp; Queso');
+    expect(occupied).toContain('$ 250');
+    expect(billing).toContain('Hamburguesa');
+    expect(billing).toContain('$ 180');
+    expect(free).not.toContain('table-hover-card');
+  });
+
+  test('el hover de pedidos oculta comandas canceladas o ya pagadas', () => {
+    ctx.S.orders.push({ id: 103, tableId: 2, total: 99, status: 'cancelled', items: [] });
+    ctx.S.orders.push({ id: 104, tableId: 2, total: 99, paymentMethod: 'cash', items: [] });
+    const html = buildTableCard({ id: 2, numero: 2, capacity: 4, status: 'occupied' });
+    expect((html.match(/table-hover-card__order/g) || []).length).toBe(1);
+    ctx.S.orders.splice(-2);
+  });
+
+  test('toda la card es adaptable al arrastre y el clic derecho abre un menú de acciones', () => {
+    expect(TABLES_SRC).toContain('${i?" mm-can-drag":""}');
+    expect(TABLES_SRC).toContain('e.target.closest(".mm-draggable")');
+    expect(TABLES_SRC).toContain('Math.hypot(e.clientX-_pendingDrag.startX,e.clientY-_pendingDrag.startY)<7');
+    expect(TABLES_SRC).toContain('e.addEventListener("contextmenu",_onTableContextMenu)');
+    expect(TABLES_SRC).toContain('function _tableContextItems(t)');
+    expect(TABLES_SRC).toContain('fn:"goToPOSTable"');
+    expect(TABLES_SRC).toContain('fn:"openEditTableModal"');
+    expect(TABLES_SRC).toContain('fn:"openChangeWaiterModal"');
+    expect(TABLES_SRC).toContain('fn:"closeTableWithBill"');
+    expect(TABLES_SRC).toContain('fn:"confirmLiberarMesa"');
+    expect(TABLES_SRC).toContain('fn:"desbloquearMesa"');
+  });
+
+  test('el CSS da cabida al detalle en hover y al menú contextual', () => {
+    expect(CSS_SRC).toContain('.table-card.mm-can-drag{touch-action:none;cursor:grab;user-select:none}');
+    expect(CSS_SRC).toContain('.table-card.status-occupied:hover .table-hover-card,');
+    expect(CSS_SRC).toContain('.table-hover-card{');
+    expect(CSS_SRC).toContain('.table-context-menu{');
+    expect(CSS_SRC).toContain('.table-context-menu__item:hover,');
   });
 });
