@@ -1003,3 +1003,155 @@ body:has(.pos-layout){
   .menu-header-actions .menu-action-btn{flex:1 1 auto}
   #modal.menu-modal{max-width:94%}
 }
+
+/* ============================================================
+   MESAS — cards vidrio oscuro/dorado con miniplano y sillas
+   ============================================================ */
+.tables-grid{grid-template-columns:repeat(auto-fill,minmax(196px,1fr))!important;gap:18px!important}
+
+.table-card:not(.is-caja){
+  --table-accent:#dfc38a;
+  --table-accent-soft:rgba(197,160,89,.14);
+  --table-accent-line:rgba(197,160,89,.42);
+  min-height:246px!important;
+  padding:16px 14px 14px!important;
+  gap:8px;
+  border-radius:18px!important;
+  background:linear-gradient(160deg,rgba(24,36,52,.88),rgba(10,15,24,.82))!important;
+  border:1px solid rgba(197,160,89,.3)!important;
+  box-shadow:0 8px 24px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.05)!important;
+}
+.table-card:not(.is-caja):hover{
+  transform:translateY(-4px);
+  border-color:#dfc38a!important;
+  box-shadow:0 12px 28px rgba(197,160,89,.18),inset 0 1px 0 rgba(255,255,255,.06)!important;
+}
+.table-card:not(.is-caja).status-free{--table-accent:#6ee7b7;--table-accent-soft:rgba(16,185,129,.14);--table-accent-line:rgba(16,185,129,.42)}
+.table-card:not(.is-caja).status-occupied{--table-accent:#ff8a8a;--table-accent-soft:rgba(239,68,68,.14);--table-accent-line:rgba(239,68,68,.44)}
+.table-card:not(.is-caja).status-billing{--table-accent:#dfc38a;--table-accent-soft:rgba(212,170,106,.16);--table-accent-line:rgba(223,195,138,.5)}
+.table-card:not(.is-caja).status-reserved{--table-accent:#8ab4ff;--table-accent-soft:rgba(59,130,246,.14);--table-accent-line:rgba(59,130,246,.42)}
+.table-card:not(.is-caja).status-blocked{--table-accent:#c9d1dc;--table-accent-soft:rgba(107,114,128,.18);--table-accent-line:rgba(156,163,175,.44)}
+.table-card:not(.is-caja).status-blocked-vip{--table-accent:#e7c6ff;--table-accent-soft:rgba(168,85,247,.14);--table-accent-line:rgba(192,132,252,.46)}
+.table-card:not(.is-caja).status-maintenance{--table-accent:#ffb86b;--table-accent-soft:rgba(249,115,22,.14);--table-accent-line:rgba(249,115,22,.44)}
+.table-card:not(.is-caja).status-no-use{--table-accent:#ff8a8a;--table-accent-soft:rgba(220,38,38,.16);--table-accent-line:rgba(220,38,38,.48)}
+.table-card:not(.is-caja).status-cleaning{--table-accent:#7dd3fc;--table-accent-soft:rgba(14,165,233,.14);--table-accent-line:rgba(14,165,233,.42)}
+.table-card:not(.is-caja).status-default{--table-accent:#dfc38a;--table-accent-soft:rgba(197,160,89,.14);--table-accent-line:rgba(197,160,89,.42)}
+
+.table-card:not(.is-caja) .tstatus{
+  font-size:.72rem!important;
+  font-weight:800!important;
+  letter-spacing:.8px!important;
+  color:var(--table-accent)!important;
+  background:var(--table-accent-soft)!important;
+  border:1px solid var(--table-accent-line)!important;
+  border-radius:20px!important;
+  padding:4px 12px!important;
+  margin:0!important;
+}
+.table-card:not(.is-caja) .tcap{
+  font-size:.78rem!important;
+  font-weight:700!important;
+  color:#d9c9a5!important;
+  margin:0!important;
+}
+.table-card:not(.is-caja) .tcap .material-symbols-rounded{font-size:16px!important;color:#dfc38a!important}
+
+.table-miniplan{
+  position:relative;
+  flex:0 0 auto;
+  width:100%;
+  max-width:150px;
+  height:104px;
+  margin:0 auto;
+}
+.table-miniplan__chair{
+  position:absolute;
+  left:var(--x);
+  top:var(--y);
+  width:22px;
+  height:12px;
+  border-radius:4px;
+  background:rgba(217,201,165,.16);
+  border:1px solid rgba(197,160,89,.48);
+  transform:translate(-50%,-50%) rotate(var(--r));
+  box-shadow:0 2px 6px rgba(0,0,0,.3);
+}
+.table-miniplan__surface{
+  position:absolute;
+  left:50%;
+  top:50%;
+  width:74px;
+  height:56px;
+  transform:translate(-50%,-50%);
+  border-radius:12px;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:0;
+  background:linear-gradient(145deg,rgba(197,160,89,.2),rgba(10,15,24,.86));
+  border:2px solid var(--table-accent-line);
+  box-shadow:0 0 0 4px rgba(7,12,19,.55),inset 0 1px 0 rgba(255,255,255,.07);
+}
+.table-miniplan__surface .tnum{
+  font-size:1.6rem!important;
+  font-weight:900!important;
+  line-height:1!important;
+  color:#f5ecd9!important;
+  margin:0!important;
+  text-shadow:0 2px 6px rgba(0,0,0,.5);
+}
+.table-miniplan__more{
+  font-size:.58rem;
+  font-weight:800;
+  color:#0d1726;
+  background:#dfc38a;
+  border-radius:8px;
+  padding:0 5px;
+  margin-top:2px;
+}
+.table-card:not(.is-caja) .table-timer{
+  position:absolute;
+  top:10px;
+  right:10px;
+  z-index:3;
+  font-size:.68rem;
+  font-weight:800;
+  color:#dfc38a!important;
+  background:rgba(7,12,19,.66)!important;
+  border:1px solid rgba(197,160,89,.32);
+  border-radius:8px;
+  padding:2px 8px;
+}
+.table-card:not(.is-caja) .drag-handle{position:absolute;top:8px;left:8px;z-index:3;opacity:.5}
+.table-card:not(.is-caja) .special-overlay{
+  position:absolute;
+  inset:0;
+  z-index:2;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  font-size:2.8rem;
+  opacity:.16;
+  pointer-events:none;
+}
+.table-card:not(.is-caja) .table-waiter{
+  width:100%;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:4px;
+  font-size:.7rem;
+  color:#b9a98d;
+  border-top:1px dashed rgba(197,160,89,.22);
+  padding-top:6px;
+}
+.table-card:not(.is-caja) .table-waiter .material-symbols-rounded{font-size:15px;color:#dfc38a}
+
+@media (max-width:768px){
+  .table-card:not(.is-caja){min-height:224px!important;padding:12px 8px!important}
+  .table-miniplan{max-width:130px;height:88px}
+  .table-miniplan__chair{width:18px;height:10px}
+  .table-miniplan__surface{width:64px;height:48px}
+  .table-miniplan__surface .tnum{font-size:1.35rem!important}
+}
