@@ -108,5 +108,15 @@ async function runAgentUI(name, btn) {
   }
 }
 
+function goToAgents() {
+  if (typeof window.canAccess === 'function' && !window.canAccess('agents')) {
+    if (typeof toast === 'function') toast('Los agentes están disponibles solo para el propietario', 'error');
+    return;
+  }
+  updateState('currentPage', 'agents', 'agents-topbar');
+  render();
+}
+
 window.renderAgents = renderAgents;
 window.runAgentUI = runAgentUI;
+window.goToAgents = goToAgents;

@@ -193,6 +193,10 @@
       <span class="material-symbols-rounded">dashboard</span>
       <span class="nav-text">Dashboard</span>
     </div>
+    <div class="nav-item" data-page="agents">
+      <span class="material-symbols-rounded">smart_toy</span>
+      <span class="nav-text">Agentes</span>
+    </div>
     <div class="nav-item" data-page="pos">
       <span class="material-symbols-rounded">point_of_sale</span>
       <span class="nav-text">Punto de Venta</span>
@@ -237,10 +241,6 @@
       <span class="material-symbols-rounded">analytics</span>
       <span class="nav-text">Reportes</span>
     </div>
-    <div class="nav-item" data-page="agents">
-      <span class="material-symbols-rounded">smart_toy</span>
-      <span class="nav-text">Agentes</span>
-    </div>
     <div class="nav-item" data-page="settings">
       <span class="material-symbols-rounded">settings</span>
       <span class="nav-text">Configuración</span>
@@ -278,6 +278,9 @@
       <span class="topbar-clock" id="clock"></span>
     </div>
     <div class="topbar-right">
+  <button class="topbar-btn" id="agents-topbar-btn" title="Agentes" onclick="goToAgents()">
+    <span class="material-symbols-rounded">smart_toy</span>
+  </button>
   <button class="topbar-btn" title="Pantalla Cocina" onclick="openKitchenDisplay()">
     <span class="material-symbols-rounded">monitor</span>
   </button>
