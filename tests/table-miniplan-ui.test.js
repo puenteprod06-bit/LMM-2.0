@@ -27,6 +27,19 @@ function loadBuildTableCard() {
     },
     escapeHtml: (value) => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'),
     fmt: (value) => `$ ${value}`,
+    groupCartItems: (items) => {
+      const groups = new Map();
+      (items || []).forEach((item, index) => {
+        const key = [item.itemType, item.origId ?? item.id, item.price, item.note || ''].join('|');
+        const group = groups.get(key);
+        if (group) {
+          group.qty += Number(item.qty) || 0;
+        } else {
+          groups.set(key, { name: item.name, price: item.price, qty: Number(item.qty) || 0, note: item.note || '' });
+        }
+      });
+      return [...groups.values()];
+    },
   };
   vm.createContext(ctx);
   vm.runInContext(`${TABLES_SRC.slice(start, end)}\nthis.buildTableCard = buildTableCard;`, ctx);

@@ -138,7 +138,8 @@ describe('UI de Venta', () => {
 
   test('el carrito muestra la misma imagen del producto en cada ítem', () => {
     expect(VENTA_SRC).toContain('function posCartItemImageHTML');
-    expect(VENTA_SRC.split('${posCartItemImageHTML(t)}').length - 1).toBe(2);
+    expect(VENTA_SRC).toContain('${posCartItemImageHTML(e.sample)}');
+    expect(VENTA_SRC.split('posCartItemsHTML(').length - 1).toBeGreaterThanOrEqual(3);
     expect(VENTA_SRC).toContain('getProductImagePriority({type:type,origId:origId})');
     expect(CSS_SRC).toContain('.pos-cart-thumb{');
     expect(CSS_SRC).toContain('.pos-cart-thumb img');
