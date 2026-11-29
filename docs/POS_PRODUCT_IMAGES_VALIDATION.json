@@ -1,0 +1,65 @@
+{
+  "validacion": "Productos eliminados, imágenes por subcategoría y placeholder con logo",
+  "fecha": "2026-11-29",
+  "metodo": {
+    "estado": "sintético en S.menuItems / S.subcategories / S.categories / S.currentOrder",
+    "red": "fetch interceptado; no se crearon órdenes ni se descontó stock real",
+    "medicion": "getBoundingClientRect, getComputedStyle, hasAttribute('data-placeholder'), scrollWidth/scrollHeight y búsqueda real del POS",
+    "logo": "SVG embebido asignado a S.config.logo; no se leyó ni se guardó ninguna credencial"
+  },
+  "resultados": {
+    "productoEliminado": {
+      "visibleEnGrilla": false,
+      "resultadoDeBuscarEliminado": "Sin resultados",
+      "getProductImagePriority": null
+    },
+    "subcategoria": [
+      {
+        "producto": "METALICA SIMPLE",
+        "subcategoria": "simple",
+        "imagen": "/assets/productos/hamburguesa-simple.jpg"
+      },
+      {
+        "producto": "METALICA DOBLE",
+        "subcategoria": "doble",
+        "imagen": "/assets/productos/hamburguesa-doble.jpg"
+      },
+      {
+        "producto": "Pizza Grande",
+        "subcategoria": "grande",
+        "imagen": "/assets/productos/Pizza-grande.jpg"
+      },
+      {
+        "producto": "Pizza Familiar",
+        "subcategoria": "chica",
+        "imagen": "/assets/productos/Pizza-chica.jpg",
+        "nota": "La subcategoría gana sobre el nombre: Familiar habría seleccionado Pizza-grande, pero la subcategoría chica selecciona Pizza-chica."
+      }
+    ],
+    "imagenesReales": {
+      "objectFit": "cover",
+      "imagenLlenaElCuadro": true,
+      "porcentajeImagen": "50%",
+      "opacidad": "1",
+      "desborde": "0x0",
+      "nombreCortado": false,
+      "precioCortado": false
+    },
+    "placeholderConLogo": {
+      "src": "data:image/svg+xml;base64,...",
+      "dataPlaceholder": true,
+      "opacity": "0.24",
+      "objectFit": "contain",
+      "natural": "200x200"
+    },
+    "placeholderSinLogo": {
+      "src": "/assets/default-product.png",
+      "dataPlaceholder": true,
+      "opacity": "0.24",
+      "objectFit": "contain",
+      "natural": "736x550"
+    },
+    "erroresPropiosDeConsola": []
+  },
+  "tests": "node scripts/run-tests.js --testPathPattern=tests/ --forceExit"
+}

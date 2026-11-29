@@ -58,6 +58,11 @@ describe('UI de Venta', () => {
     expect(CSS_SRC).toContain('background:#070c13');
     expect(ruleContaining('.pos-card-media img', 'object-fit:cover')).toContain('height:100%');
     expect(VENTA_SRC).toContain('class="pos-card-media"');
+    expect(CSS_SRC).toContain('.pos-card-media img[data-placeholder]{');
+    expect(CSS_SRC).toContain('opacity:.24!important');
+    expect(VENTA_SRC).toContain('data-placeholder="1"');
+    expect(VENTA_SRC).toContain('function posLogoPlaceholder()');
+    expect(VENTA_SRC).toContain('S.config&&S.config.logo');
   });
 
   test('grilla uniforme, nombre de hasta 3 líneas y precio dorado alineado', () => {
@@ -128,6 +133,25 @@ describe('UI de Venta', () => {
       'pizza',
     ]) {
       expect(VENTA_SRC).toContain(variant);
+    }
+  });
+
+  test('productos eliminados no se muestran ni se pueden agregar desde el POS', () => {
+    expect(VENTA_SRC).toContain('S.menuItems.filter(t=>t.available&&!t.deleted)');
+    expect(VENTA_SRC).toContain('if(!e||!e.available||e.deleted)return;');
+    expect(VENTA_SRC).toContain('if(!o||!e&&o.deleted)');
+  });
+
+  test('la subcategoría define la imagen de hamburguesas y pizzas', () => {
+    expect(VENTA_SRC).toContain('const POS_SUBCATEGORY_IMAGES');
+    expect(VENTA_SRC).toContain('function posSubcategoryForItem');
+    expect(VENTA_SRC).toContain('function posSubcategoryImage');
+    expect(VENTA_SRC).toContain('const bySubcat=posSubcategoryImage(item)');
+    expect(VENTA_SRC.indexOf('const subcat=posSubcategoryForItem(item);')).toBeLessThan(
+      VENTA_SRC.indexOf('const auto=posAutoProductImage(item.name)')
+    );
+    for (const name of ['simple', 'sencilla', 'doble', 'grande', 'familiar', 'chica', 'pequena', 'mini']) {
+      expect(VENTA_SRC).toContain(name);
     }
   });
 });
