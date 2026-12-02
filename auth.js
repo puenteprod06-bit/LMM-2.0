@@ -137,17 +137,64 @@ async function registerInFirebase(userData) {
         return false;
       }
 
-      const signInRes = await fetch(
+      const signInBody = { email: cleanEmail, password, returnSecureToken: true };
+      let signInRes = await fetch(
         `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${apiKey}`,
         {
           method:  'POST',
           headers: { 'Content-Type': 'application/json' },
-          body:    JSON.stringify({ email: cleanEmail, password, returnSecureToken: true })
+          body:    JSON.stringify(signInBody)
         }
       );
-      const signInData = await signInRes.json().catch(() => ({}));
-      if (!signInRes.ok || !signInData.idToken || !signInData.localId) {
-        logger.warn(`[Auth] Firebase signIn para registro rechazó: ${firebaseErrorCode(signInData)}`);
+      let signInData = await signInRes.json().catch(() => ({}));
+
+      // Reparaci?n: cuentas creadas con el bug Base64 guardaron la password
+      // codificada en Firebase. Si la contrase?a real falla, probamos la
+      // Base64 y, si entra, actualizamos Firebase a la contrase?a real.
+      if (!signInRes.ok) {
+        const signInCode = firebaseErrorCode(signInData);
+        const encodedPassword = safeStr(Buffer.from(password, 'utf8').toString('base64'));
+        if ((signInCode.includes('INVALID_PASSWORD') || signInCode.includes('INVALID_LOGIN_CREDENTIALS'))
+            && encodedPassword && encodedPassword !== password) {
+          const repairRes = await fetch(
+            `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${apiKey}`,
+            {
+              method:  'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body:    JSON.stringify({ email: cleanEmail, password: encodedPassword, returnSecureToken: true })
+            }
+          );
+          const repairData = await repairRes.json().catch(() => ({}));
+          if (repairRes.ok && repairData.idToken) {
+            const updRes = await fetch(
+              `https://identitytoolkit.googleapis.com/v1/accounts:update?key=${apiKey}`,
+              {
+                method:  'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body:    JSON.stringify({ idToken: repairData.idToken, password, returnSecureToken: true })
+              }
+            );
+            const updData = await updRes.json().catch(() => ({}));
+            if (updRes.ok && updData.idToken && updData.localId) {
+              logger.warn('[Auth] Reparada password Firebase creada con Base64');
+              signInRes = updRes;
+              signInData = updData;
+            } else {
+              signInRes = repairRes;
+              signInData = repairData;
+            }
+          } else {
+            logger.warn(`[Auth] Firebase signIn para registro rechaz?: ${signInCode}`);
+            return false;
+          }
+        } else {
+          logger.warn(`[Auth] Firebase signIn para registro rechaz?: ${signInCode}`);
+          return false;
+        }
+      }
+
+      if (!signInData.idToken || !signInData.localId) {
+        logger.warn(`[Auth] Firebase signIn para registro rechaz?: ${firebaseErrorCode(signInData)}`);
         return false;
       }
       authData = signInData;
@@ -331,10 +378,49 @@ function registerAuthRoutes(app, notifyChange, _ctx = null) {
           logger.info(`[Auth] Firebase Auth OK para: ${email}`);
         } else {
           // Firebase respondio con error de credenciales
-          const errCode = fbAuthData?.error?.message || 'UNKNOWN';
+          let errCode = fbAuthData?.error?.message || 'UNKNOWN';
           logger.warn(`[Auth] Firebase Auth rechazo: ${email} -- ${errCode}`);
 
+          // Reparaci?n: registros viejos enviaron la password en Base64 a Firebase.
           if (errCode.includes('INVALID_PASSWORD') || errCode.includes('INVALID_LOGIN_CREDENTIALS')) {
+            const encodedPassword = safeStr(Buffer.from(password, 'utf8').toString('base64'));
+            if (encodedPassword && encodedPassword !== password) {
+              try {
+                const repairRes = await fetch(
+                  `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${firebaseApiKey}`,
+                  {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email, password: encodedPassword, returnSecureToken: true })
+                  }
+                );
+                const repairData = await repairRes.json().catch(() => ({}));
+                if (repairRes.ok && repairData.idToken) {
+                  logger.warn('[Auth] Reparando password Firebase creada con Base64');
+                  const updRes = await fetch(
+                    `https://identitytoolkit.googleapis.com/v1/accounts:update?key=${firebaseApiKey}`,
+                    {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ idToken: repairData.idToken, password, returnSecureToken: true })
+                    }
+                  );
+                  const updData = await updRes.json().catch(() => ({}));
+                  const finalData = (updRes.ok && updData.idToken) ? updData : repairData;
+                  firebaseAuthOk  = true;
+                  firebaseIdToken = finalData.idToken || null;
+                  firebaseUid     = finalData.localId || repairData.localId || null;
+                  errCode = 'REPAIRED';
+                }
+              } catch (repairErr) {
+                logger.warn('[Auth] No se pudo reparar password Firebase:', repairErr.message);
+              }
+            }
+          }
+
+          if (firebaseAuthOk) {
+            // reparado arriba
+          } else if (errCode.includes('INVALID_PASSWORD') || errCode.includes('INVALID_LOGIN_CREDENTIALS')) {
             firebaseAuthErr = 'INVALID_PASSWORD';
           } else if (errCode.includes('EMAIL_NOT_FOUND') || errCode.includes('USER_NOT_FOUND')) {
             firebaseAuthErr = 'EMAIL_NOT_FOUND';
@@ -362,8 +448,23 @@ function registerAuthRoutes(app, notifyChange, _ctx = null) {
 
     // Si Firebase confirmo que las credenciales son INCORRECTAS, rechazar ya
     // Solo bloqueamos si Firebase respondio con certeza (no si fue timeout/sin_conexion)
-    if (firebaseAuthErr === 'INVALID_PASSWORD') {
-      return res.status(401).json({ success: false, message: 'Email o contrasena incorrectos' });
+        if (firebaseAuthErr === 'INVALID_PASSWORD') {
+      // Si el login local tambi?n falla, es credencial incorrecta real.
+      // Si no hay config local (o por alg?n motivo no coincide), dejamos
+      // que el flujo local intente reparar registros viejos con Base64.
+      if (config && storedEmail) {
+        const isBcryptHash = storedPass.startsWith('$2b$') || storedPass.startsWith('$2a$');
+        const localMatch = isBcryptHash ? bcrypt.compareSync(password, storedPass) : storedPass === password;
+        const encodedPassword = safeStr(Buffer.from(password, 'utf8').toString('base64'));
+        const encodedMatch = encodedPassword && encodedPassword !== password && (
+          isBcryptHash ? bcrypt.compareSync(encodedPassword, storedPass) : storedPass === encodedPassword
+        );
+        if (!localMatch && !encodedMatch) {
+          return res.status(401).json({ success: false, message: 'Email o contrase?a incorrectos' });
+        }
+      }
+      logger.warn('[Auth] Firebase rechaz? la password; se intentar? verificaci?n/reparaci?n local');
+      firebaseAuthErr = 'sin_conexion';
     }
     if (firebaseAuthErr === 'EMAIL_NOT_FOUND') {
       // La cuenta todavía no existe en Firebase Auth (instalación previa o
@@ -509,23 +610,52 @@ function registerAuthRoutes(app, notifyChange, _ctx = null) {
         return res.json({ success: true, user: userData });
       }
 
-      // ── B1: Email coincide → verificar contraseña ─────────
+      // ?? B1: Email coincide ? verificar contrase?a ?????????
       // Soporte para hashes $2a$ (bcrypt antiguo) y $2b$ (bcrypt moderno)
       const isBcryptHash = storedPass.startsWith('$2b$') || storedPass.startsWith('$2a$');
       const isLegacy     = !isBcryptHash;
-      const passMatches  = isBcryptHash
+      let passMatches  = isBcryptHash
         ? bcrypt.compareSync(password, storedPass)
         : storedPass === password;
 
-      if (passMatches) {
-        logger.info('[Auth] ✅ Credenciales locales correctas');
+      // Reparaci?n autom?tica: si el registro viejo guard? el hash de la
+      // contrase?a Base64, probamos la forma Base64 y corregimos a la real.
+      let repairedEncodedPassword = false;
+      if (!passMatches) {
+        const encodedPassword = safeStr(Buffer.from(password, 'utf8').toString('base64'));
+        const encodedMatches = encodedPassword && encodedPassword !== password && (
+          isBcryptHash
+            ? bcrypt.compareSync(encodedPassword, storedPass)
+            : storedPass === encodedPassword
+        );
+        if (encodedMatches) {
+          passMatches = true;
+          repairedEncodedPassword = true;
+          logger.warn('[Auth] Reparando hash local creado con contrase?a Base64');
+          _db.run('UPDATE config SET master_pass = ? WHERE id = 1', [bcrypt.hashSync(password, 10)]);
+        }
+      }
 
-        if (isLegacy) {
-          logger.info('[Auth] Migrando contraseña a bcrypt...');
+      if (passMatches) {
+        logger.info('[Auth] ? Credenciales locales correctas');
+
+        if (isLegacy && !repairedEncodedPassword) {
+          logger.info('[Auth] Migrando contrase?a a bcrypt...');
           _db.run('UPDATE config SET master_pass = ? WHERE id = 1', [bcrypt.hashSync(password, 10)]);
         }
 
-        // Firebase solo para detectar suspensión/pendiente; si falla no importa
+        // Si venimos de un registro viejo, sincronizamos Firebase con la
+        // contrase?a real para que el pr?ximo login remoto funcione.
+        if (repairedEncodedPassword) {
+          registerInFirebase({
+            email,
+            name: storedName || nameFromFb || 'Propietario',
+            restaurant: storedRestaurant || restaurantFromFb || 'Mi Restaurante',
+            password
+          }).catch(e => logger.warn('[Auth] No se pudo reparar Firebase tras login local:', e.message));
+        }
+
+        // Firebase solo para detectar suspensi?n/pendiente; si falla no importa
         const { estado: licenseStatus } = await checkFirebaseLicense(email, 5000, firebaseIdToken, firebaseUid);
 
         if (licenseStatus === 'suspendido') {
@@ -685,15 +815,31 @@ function registerAuthRoutes(app, notifyChange, _ctx = null) {
       return res.status(400).json({ success: false, message: 'Todos los campos son requeridos' });
     }
 
-    const email          = safeLower(rawEmail);
-    const name           = safeStr(rawName);
-    const restaurant     = safeStr(rawRestaurant);
-    const password       = safeStr(rawPassword);
+    const email      = safeLower(rawEmail);
+    const name       = safeStr(rawName);
+    const restaurant = safeStr(rawRestaurant);
+
+    // El frontend envía la contraseña en Base64 (mismo formato que login).
+    let password;
+    try { password = safeStr(Buffer.from(rawPassword, 'base64').toString('utf8')); }
+    catch (_) { password = safeStr(rawPassword); }
+
+    if (password.length < 6) {
+      return res.status(400).json({ success: false, message: 'La contraseña debe tener al menos 6 caracteres' });
+    }
+    if (password.length > 128) {
+      return res.status(400).json({ success: false, message: 'Contraseña demasiado larga' });
+    }
+
     const hashedPassword = bcrypt.hashSync(password, 10);
 
     const firebaseOk = await registerInFirebase({ email, name, restaurant, password });
     if (!firebaseOk) {
-      logger.warn('[Auth] No se pudo registrar en Firebase — solo local');
+      logger.warn('[Auth] No se pudo registrar en Firebase ? solo local');
+      return res.status(503).json({
+        success: false,
+        message: 'No se pudo registrar la cuenta en Firebase. Revis? la conexi?n y la configuraci?n de Firebase.'
+      });
     }
 
     _db.run(

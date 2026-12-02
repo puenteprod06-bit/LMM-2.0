@@ -1,14 +1,15 @@
 {
   "rules": {
     "licencias": {
+      ".read": "auth !== null && auth.token.email === root.child('config/adminEmail').val()",
       "$licenciaId": {
-        ".read":  "auth !== null && $licenciaId === auth.uid",
+        ".read":  "auth !== null && ($licenciaId === auth.uid || auth.token.email === root.child('config/adminEmail').val())",
         ".write": "auth !== null && ($licenciaId === auth.uid || auth.token.email === root.child('config/adminEmail').val())"
       }
     },
     "config": {
-      ".read":  "auth !== null && auth.token.admin === true",
-      ".write": "auth !== null && auth.token.admin === true"
+      ".read":  "auth !== null && (auth.token.admin === true || auth.token.email === root.child('config/adminEmail').val())",
+      ".write": "auth !== null && (auth.token.admin === true || auth.token.email === root.child('config/adminEmail').val())"
     },
     "$other": {
       ".read":  false,

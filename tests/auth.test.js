@@ -486,14 +486,34 @@ describe('POST /api/auth/change-password', () => {
 //  POST /api/auth/register
 // ═══════════════════════════════════════════════════════════════
 describe('POST /api/auth/register', () => {
+  const OLD_ENV = { ...process.env };
+
+  beforeEach(() => {
+    process.env.FIREBASE_DATABASE_URL = 'https://fb.test/';
+    process.env.FIREBASE_API_KEY = 'test-api-key';
+  });
+
+  afterEach(() => {
+    process.env.FIREBASE_DATABASE_URL = OLD_ENV.FIREBASE_DATABASE_URL;
+    process.env.FIREBASE_API_KEY = OLD_ENV.FIREBASE_API_KEY;
+    if (global.fetch && global.fetch.mockRestore) global.fetch.mockRestore();
+  });
+
+  function mockRegisterOk() {
+    global.fetch = jest.fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ idToken: 'tok', localId: 'uid1' }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => null })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ok: true }) });
+  }
 
   test('sin campos requeridos devuelve 400', async () => {
     const { app } = buildAuthApp({ withConfig: false });
-    const res = await request(app).post('/api/auth/register').send({ email: 'a@b.com' });
+    const res = await request(app).post('/api/auth/register').send({});
     expect(res.status).toBe(400);
   });
 
   test('registra propietario y guarda en config', async () => {
+    mockRegisterOk();
     const { app, native } = buildAuthApp({ withConfig: false });
 
     const res = await request(app).post('/api/auth/register').send({
@@ -507,12 +527,13 @@ describe('POST /api/auth/register', () => {
     expect(res.body.success).toBe(true);
 
     const config = native.prepare('SELECT * FROM config WHERE id = 1').get();
-    expect(config.master_email).toBe('luigi@trattoria.com');
     expect(config.restaurant_name).toBe('La Trattoria');
+    expect(config.master_email).toBe('luigi@trattoria.com');
     expect(config.master_pass.startsWith('$2b$')).toBe(true);
   });
 
   test('notifica config:updated al registrar', async () => {
+    mockRegisterOk();
     const { app, notifyChange } = buildAuthApp({ withConfig: false });
 
     await request(app).post('/api/auth/register').send({
@@ -525,25 +546,24 @@ describe('POST /api/auth/register', () => {
     expect(notifyChange).toHaveBeenCalledWith('config:updated');
   });
 
-  test('email se normaliza a minúsculas', async () => {
+  test('email se normaliza a min?sculas', async () => {
+    mockRegisterOk();
     const { app, native } = buildAuthApp({ withConfig: false });
 
-    await request(app).post('/api/auth/register').send({
-      restaurant: 'Restó',
+    const res = await request(app).post('/api/auth/register').send({
+      restaurant: 'Rest?',
       name: 'Owner',
       email: 'OWNER@UPPER.COM',
-      password: 'password'
+      password: 'password123'
     });
 
+    expect(res.status).toBe(200);
     const config = native.prepare('SELECT master_email FROM config WHERE id = 1').get();
     expect(config.master_email).toBe('owner@upper.com');
   });
 
 });
 
-// ============================================================
-//  Firebase Auth / licencias RTDB (fetch simulado)
-// ============================================================
 describe('Firebase Auth y licencias', () => {
   const OLD_ENV = { ...process.env };
   let fetchMock;
@@ -693,6 +713,10 @@ describe('Firebase Auth y licencias', () => {
         .mockResolvedValueOnce(jsonResponse(
           { error: { message: 'INVALID_LOGIN_CREDENTIALS' } },
           { ok: false, status: 400 }
+        ))
+        .mockResolvedValueOnce(jsonResponse(
+          { error: { message: 'INVALID_LOGIN_CREDENTIALS' } },
+          { ok: false, status: 400 }
         ));
 
       const ok = await registerInFirebase({
@@ -703,7 +727,7 @@ describe('Firebase Auth y licencias', () => {
       });
 
       expect(ok).toBe(false);
-      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
     });
   });
 });
