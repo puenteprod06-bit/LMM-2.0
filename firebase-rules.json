@@ -3,7 +3,7 @@
     "licencias": {
       "$licenciaId": {
         ".read":  "auth !== null && $licenciaId === auth.uid",
-        ".write": "auth !== null && auth.token.email === root.child('config/adminEmail').val()"
+        ".write": "auth !== null && ($licenciaId === auth.uid || auth.token.email === root.child('config/adminEmail').val())"
       }
     },
     "config": {

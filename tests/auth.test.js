@@ -22,7 +22,7 @@ const express = require('express');
 const bodyParser = require('body-parser');
 const Database = require('better-sqlite3');
 
-const { registerAuthRoutes } = require('../auth');
+const { registerAuthRoutes, checkFirebaseLicense, registerInFirebase } = require('../auth');
 const { requireSession, requireOwner } = require('../middleware/requireAuth');
 
 // ── Schema mínimo para auth ───────────────────────────────────
@@ -539,4 +539,171 @@ describe('POST /api/auth/register', () => {
     expect(config.master_email).toBe('owner@upper.com');
   });
 
+});
+
+// ============================================================
+//  Firebase Auth / licencias RTDB (fetch simulado)
+// ============================================================
+describe('Firebase Auth y licencias', () => {
+  const OLD_ENV = { ...process.env };
+  let fetchMock;
+
+  function jsonResponse(body, { ok = true, status = 200 } = {}) {
+    return { ok, status, json: async () => body };
+  }
+
+  beforeEach(() => {
+    process.env.FIREBASE_DATABASE_URL = 'https://fb.test/';
+    process.env.FIREBASE_API_KEY = 'test-api-key';
+    fetchMock = jest.fn();
+    global.fetch = fetchMock;
+  });
+
+  afterEach(() => {
+    process.env.FIREBASE_DATABASE_URL = OLD_ENV.FIREBASE_DATABASE_URL;
+    process.env.FIREBASE_API_KEY = OLD_ENV.FIREBASE_API_KEY;
+    jest.restoreAllMocks();
+  });
+
+  describe('checkFirebaseLicense', () => {
+    test('sin configuración devuelve sin_conexion', async () => {
+      delete process.env.FIREBASE_DATABASE_URL;
+      const res = await checkFirebaseLicense('a@test.com', 5000, 'tok', 'uid1');
+      expect(res.estado).toBe('sin_conexion');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    test('lee la licencia por UID con idToken', async () => {
+      fetchMock.mockResolvedValueOnce(jsonResponse({ estado: 'activo', restaurant: 'Mi Resto' }));
+
+      const res = await checkFirebaseLicense('a@test.com', 5000, 'tok', 'uid1');
+
+      expect(res.estado).toBe('activo');
+      expect(res.data.restaurant).toBe('Mi Resto');
+      expect(fetchMock.mock.calls[0][0]).toBe(
+        'https://fb.test/licencias/uid1.json?auth=tok'
+      );
+    });
+
+    test('sin UID cae a la clave por email (datos viejos)', async () => {
+      fetchMock.mockResolvedValueOnce(jsonResponse({ estado: 'pendiente' }));
+
+      const res = await checkFirebaseLicense('a.b@test.com', 5000, null);
+
+      expect(res.estado).toBe('pendiente');
+      expect(fetchMock.mock.calls[0][0]).toBe(
+        'https://fb.test/licencias/a_b%40test_com.json'
+      );
+    });
+
+    test('respuesta no OK devuelve sin_conexion', async () => {
+      fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'denied' }, { ok: false, status: 401 }));
+
+      const res = await checkFirebaseLicense('a@test.com', 5000, 'tok', 'uid1');
+
+      expect(res.estado).toBe('sin_conexion');
+    });
+
+    test('error de red devuelve sin_conexion', async () => {
+      fetchMock.mockRejectedValueOnce(new Error('offline'));
+
+      const res = await checkFirebaseLicense('a@test.com', 5000, 'tok', 'uid1');
+
+      expect(res.estado).toBe('sin_conexion');
+    });
+  });
+
+  describe('registerInFirebase', () => {
+    test('sin password no intenta registrar', async () => {
+      const ok = await registerInFirebase({ email: 'a@test.com', name: 'A', restaurant: 'R' });
+      expect(ok).toBe(false);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    test('crea la cuenta y la licencia pendiente', async () => {
+      fetchMock
+        .mockResolvedValueOnce(jsonResponse({ idToken: 'tok', localId: 'uid1' }))
+        .mockResolvedValueOnce(jsonResponse(null))
+        .mockResolvedValueOnce(jsonResponse({ ok: true }));
+
+      const ok = await registerInFirebase({
+        email: 'A@Test.com',
+        password: 'secreto',
+        name: 'Ana',
+        restaurant: 'Mi Resto'
+      });
+
+      expect(ok).toBe(true);
+      expect(fetchMock.mock.calls[0][0]).toContain('/accounts:signUp?key=test-api-key');
+
+      const [putUrl, putOptions] = fetchMock.mock.calls[2];
+      expect(putUrl).toBe('https://fb.test/licencias/uid1.json?auth=tok');
+      expect(putOptions.method).toBe('PUT');
+      expect(JSON.parse(putOptions.body)).toMatchObject({
+        email: 'a@test.com',
+        restaurant: 'Mi Resto',
+        name: 'Ana',
+        estado: 'pendiente'
+      });
+    });
+
+    test('no pisa una licencia existente', async () => {
+      fetchMock
+        .mockResolvedValueOnce(jsonResponse({ idToken: 'tok', localId: 'uid1' }))
+        .mockResolvedValueOnce(jsonResponse({ estado: 'activo' }));
+
+      const ok = await registerInFirebase({
+        email: 'a@test.com',
+        password: 'secreto',
+        name: 'Ana',
+        restaurant: 'Mi Resto'
+      });
+
+      expect(ok).toBe(true);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    test('si la cuenta ya existe, inicia sesión y reutiliza la licencia', async () => {
+      fetchMock
+        .mockResolvedValueOnce(jsonResponse(
+          { error: { message: 'EMAIL_EXISTS' } },
+          { ok: false, status: 400 }
+        ))
+        .mockResolvedValueOnce(jsonResponse({ idToken: 'tok2', localId: 'uid2' }))
+        .mockResolvedValueOnce(jsonResponse({ estado: 'pendiente' }));
+
+      const ok = await registerInFirebase({
+        email: 'a@test.com',
+        password: 'secreto',
+        name: 'Ana',
+        restaurant: 'Mi Resto'
+      });
+
+      expect(ok).toBe(true);
+      expect(fetchMock.mock.calls[1][0]).toContain('/accounts:signInWithPassword?key=test-api-key');
+      expect(fetchMock.mock.calls[2][0]).toBe('https://fb.test/licencias/uid2.json?auth=tok2');
+    });
+
+    test('si la cuenta existe y la password es incorrecta, no registra', async () => {
+      fetchMock
+        .mockResolvedValueOnce(jsonResponse(
+          { error: { message: 'EMAIL_EXISTS' } },
+          { ok: false, status: 400 }
+        ))
+        .mockResolvedValueOnce(jsonResponse(
+          { error: { message: 'INVALID_LOGIN_CREDENTIALS' } },
+          { ok: false, status: 400 }
+        ));
+
+      const ok = await registerInFirebase({
+        email: 'a@test.com',
+        password: 'mala',
+        name: 'Ana',
+        restaurant: 'Mi Resto'
+      });
+
+      expect(ok).toBe(false);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+  });
 });

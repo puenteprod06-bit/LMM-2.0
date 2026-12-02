@@ -24,17 +24,39 @@ const bcrypt    = require('bcrypt');
 const rateLimit = require('express-rate-limit');
 const path      = require('path');
 
-const FIREBASE_URL = process.env.FIREBASE_DATABASE_URL;
+// Se leen en cada llamada para que los tests y los cambios de entorno
+// en runtime no queden congelados al cargar el módulo.
+function getFirebaseUrl() {
+  return String(process.env.FIREBASE_DATABASE_URL || '').trim().replace(/\/+$/, '');
+}
+
+function getFirebaseApiKey() {
+  return String(process.env.FIREBASE_API_KEY || '').trim();
+}
+
+function firebaseErrorCode(data) {
+  return String(data && data.error && data.error.message ? data.error.message : 'UNKNOWN');
+}
+
+// Clave de licencia: UID de Firebase Auth (coincide con firebase-rules.json).
+// El fallback por email solo se usa para datos viejos o lecturas sin token.
+function firebaseLicenseId(uid, email) {
+  const cleanUid = safeStr(uid).trim();
+  if (cleanUid) return cleanUid;
+  return safeLower(email).replace(/\./g, '_');
+}
 
 // ============================================================
 //  checkFirebaseLicense — NUNCA lanza excepción, siempre resuelve
 //  Retorna: { estado: 'activo'|'pendiente'|'suspendido'|'sin_conexion'|'no_encontrado', data: {} }
 // ============================================================
-async function checkFirebaseLicense(email, timeoutMs = 5000, idToken = null) {
+async function checkFirebaseLicense(email, timeoutMs = 5000, idToken = null, uid = null) {
   const cleanEmail = safeLower(email);
-  if (!cleanEmail || !FIREBASE_URL) return { estado: 'sin_conexion', data: null };
+  const firebaseUrl = getFirebaseUrl();
+  if (!cleanEmail || !firebaseUrl) return { estado: 'sin_conexion', data: null };
 
-  const userKey = cleanEmail.replace(/\./g, '_');
+  const licenseId = firebaseLicenseId(uid, email);
+  if (!licenseId) return { estado: 'sin_conexion', data: null };
 
   try {
     const controller = new AbortController();
@@ -42,8 +64,8 @@ async function checkFirebaseLicense(email, timeoutMs = 5000, idToken = null) {
 
     // Construir URL con auth token si está disponible (requerido por las nuevas reglas RTDB)
     const url = idToken
-      ? `${FIREBASE_URL}/licencias/${userKey}.json?auth=${encodeURIComponent(idToken)}`
-      : `${FIREBASE_URL}/licencias/${userKey}.json`;
+      ? `${firebaseUrl}/licencias/${encodeURIComponent(licenseId)}.json?auth=${encodeURIComponent(idToken)}`
+      : `${firebaseUrl}/licencias/${encodeURIComponent(licenseId)}.json`;
 
     const resp = await fetch(url, {
       cache: 'no-store',
@@ -80,29 +102,87 @@ async function checkFirebaseLicense(email, timeoutMs = 5000, idToken = null) {
 }
 
 // ============================================================
-//  registerInFirebase — registra cuenta nueva como 'pendiente'
+//  registerInFirebase — crea la cuenta de Firebase Auth y su licencia
+//  La licencia queda como 'pendiente' hasta que un admin la active.
+//  Si la cuenta ya existe, solo se asegura de que la licencia exista:
+//  nunca se pisa un estado 'activo' o 'suspendido'.
 // ============================================================
 async function registerInFirebase(userData) {
   const cleanEmail = safeLower(userData.email);
-  if (!cleanEmail || !FIREBASE_URL) return false;
+  const password   = safeStr(userData.password);
+  const firebaseUrl = getFirebaseUrl();
+  const apiKey      = getFirebaseApiKey();
 
-  const userKey = cleanEmail.replace(/\./g, '_');
-  const payload = {
-    email:          cleanEmail,
-    restaurant:     safeStr(userData.restaurant, 'Sin nombre'),
-    name:           safeStr(userData.name, 'Propietario'),
-    estado:         'pendiente',
-    registeredAt:   new Date().toISOString(),
-    lastConnection: Date.now()
-  };
+  if (!cleanEmail || !firebaseUrl || !apiKey || !password) return false;
 
   try {
-    const resp = await fetch(`${FIREBASE_URL}/${userKey}.json`, {
+    // 1) Crear la cuenta en Firebase Auth (o iniciar sesión si ya existe).
+    let authData = null;
+    const signUpRes = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${apiKey}`,
+      {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body:    JSON.stringify({ email: cleanEmail, password, returnSecureToken: true })
+      }
+    );
+    const signUpData = await signUpRes.json().catch(() => ({}));
+
+    if (signUpRes.ok && signUpData.idToken && signUpData.localId) {
+      authData = signUpData;
+    } else {
+      const code = firebaseErrorCode(signUpData);
+      if (!code.includes('EMAIL_EXISTS')) {
+        logger.warn(`[Auth] Firebase signUp rechazó: ${code}`);
+        return false;
+      }
+
+      const signInRes = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${apiKey}`,
+        {
+          method:  'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body:    JSON.stringify({ email: cleanEmail, password, returnSecureToken: true })
+        }
+      );
+      const signInData = await signInRes.json().catch(() => ({}));
+      if (!signInRes.ok || !signInData.idToken || !signInData.localId) {
+        logger.warn(`[Auth] Firebase signIn para registro rechazó: ${firebaseErrorCode(signInData)}`);
+        return false;
+      }
+      authData = signInData;
+    }
+
+    const uid     = safeStr(authData.localId);
+    const idToken = safeStr(authData.idToken);
+    if (!uid || !idToken) return false;
+
+    // 2) Crear la licencia solo si no existe (no pisa estados activos).
+    const url = `${firebaseUrl}/licencias/${encodeURIComponent(uid)}.json?auth=${encodeURIComponent(idToken)}`;
+    const current = await fetch(url, { cache: 'no-store' });
+    if (!current.ok) {
+      logger.warn(`[Auth] No se pudo verificar la licencia Firebase (${current.status})`);
+      return false;
+    }
+
+    const existing = await current.json().catch(() => null);
+    if (existing) return true;
+
+    const payload = {
+      email:          cleanEmail,
+      restaurant:     safeStr(userData.restaurant, 'Sin nombre'),
+      name:           safeStr(userData.name, 'Propietario'),
+      estado:         'pendiente',
+      registeredAt:   new Date().toISOString(),
+      lastConnection: Date.now()
+    };
+
+    const putRes = await fetch(url, {
       method:  'PUT',
       headers: { 'Content-Type': 'application/json' },
       body:    JSON.stringify(payload)
     });
-    return resp.ok;
+    return putRes.ok;
   } catch (err) {
     logger.error('[Auth] Error registrando en Firebase:', err.message);
     return false;
@@ -219,10 +299,11 @@ function registerAuthRoutes(app, notifyChange, _ctx = null) {
     //  Usamos la REST API de Firebase Auth para validar email+pass.
     //  Si Firebase no responde, caemos al flujo local (offline).
     // ═════════════════════════════════════════════════════════════
-    const firebaseApiKey = process.env.FIREBASE_API_KEY;
+    const firebaseApiKey = getFirebaseApiKey();
     let firebaseAuthOk   = false;  // true = Firebase confirmo las credenciales
     let firebaseAuthErr  = null;   // 'INVALID_PASSWORD' | 'EMAIL_NOT_FOUND' | 'sin_conexion'
     let firebaseIdToken  = null;   // idToken para leer RTDB autenticado
+    let firebaseUid      = null;   // UID: clave de la licencia en RTDB
 
     if (firebaseApiKey) {
       try {
@@ -246,6 +327,7 @@ function registerAuthRoutes(app, notifyChange, _ctx = null) {
           // Firebase confirmo email + contrasena correctos
           firebaseAuthOk  = true;
           firebaseIdToken = fbAuthData.idToken || null; // guardar para leer RTDB autenticado
+          firebaseUid     = fbAuthData.localId || null; // clave de /licencias/{uid}
           logger.info(`[Auth] Firebase Auth OK para: ${email}`);
         } else {
           // Firebase respondio con error de credenciales
@@ -284,7 +366,11 @@ function registerAuthRoutes(app, notifyChange, _ctx = null) {
       return res.status(401).json({ success: false, message: 'Email o contrasena incorrectos' });
     }
     if (firebaseAuthErr === 'EMAIL_NOT_FOUND') {
-      return res.status(401).json({ success: false, message: 'No existe una cuenta con ese email' });
+      // La cuenta todavía no existe en Firebase Auth (instalación previa o
+      // migración). No se bloquea: se verifica contra la base local y, si
+      // corresponde, el registro crea la cuenta de Firebase.
+      logger.warn('[Auth] Firebase Auth: email no existe — se verifica localmente');
+      firebaseAuthErr = 'sin_conexion';
     }
     if (firebaseAuthErr === 'USER_DISABLED') {
       return res.status(403).json({ success: false, message: 'Esta cuenta ha sido deshabilitada' });
@@ -307,7 +393,7 @@ function registerAuthRoutes(app, notifyChange, _ctx = null) {
       if (isFirstLogin) {
         logger.info('[Auth] PC nueva — verificando licencia en Firebase...');
 
-        const { estado: licenseStatus, data: fbData } = await checkFirebaseLicense(email, 5000, firebaseIdToken);
+        const { estado: licenseStatus, data: fbData } = await checkFirebaseLicense(email, 5000, firebaseIdToken, firebaseUid);
 
         // Solo bloqueamos en casos explícitos
         if (licenseStatus === 'suspendido') {
@@ -382,7 +468,7 @@ function registerAuthRoutes(app, notifyChange, _ctx = null) {
       if (storedEmail !== email) {
         logger.info(`[Auth] Email distinto (${storedEmail} vs ${email}) — verificando Firebase...`);
 
-        const { estado: b0Status, data: b0Data } = await checkFirebaseLicense(email, 5000, firebaseIdToken);
+        const { estado: b0Status, data: b0Data } = await checkFirebaseLicense(email, 5000, firebaseIdToken, firebaseUid);
 
         if (b0Status === 'suspendido') {
           return res.status(403).json({ success: false, message: '⛔ Licencia suspendida.', licenseStatus: 'suspendido' });
@@ -440,7 +526,7 @@ function registerAuthRoutes(app, notifyChange, _ctx = null) {
         }
 
         // Firebase solo para detectar suspensión/pendiente; si falla no importa
-        const { estado: licenseStatus } = await checkFirebaseLicense(email, 5000, firebaseIdToken);
+        const { estado: licenseStatus } = await checkFirebaseLicense(email, 5000, firebaseIdToken, firebaseUid);
 
         if (licenseStatus === 'suspendido') {
           return res.status(403).json({
@@ -476,7 +562,7 @@ function registerAuthRoutes(app, notifyChange, _ctx = null) {
       // ── B2: Contraseña incorrecta — último recurso Firebase ─
       logger.info('[Auth] Contraseña local incorrecta — verificando Firebase...');
 
-      const { estado: fallbackStatus } = await checkFirebaseLicense(email, 5000, firebaseIdToken);
+      const { estado: fallbackStatus } = await checkFirebaseLicense(email, 5000, firebaseIdToken, firebaseUid);
 
       if (fallbackStatus === 'activo') {
         logger.info(`[Auth] ✅ Firebase activo — actualizando credenciales: ${email}`);
@@ -605,7 +691,7 @@ function registerAuthRoutes(app, notifyChange, _ctx = null) {
     const password       = safeStr(rawPassword);
     const hashedPassword = bcrypt.hashSync(password, 10);
 
-    const firebaseOk = await registerInFirebase({ email, name, restaurant });
+    const firebaseOk = await registerInFirebase({ email, name, restaurant, password });
     if (!firebaseOk) {
       logger.warn('[Auth] No se pudo registrar en Firebase — solo local');
     }
