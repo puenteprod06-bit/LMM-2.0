@@ -29,3 +29,11 @@ Thumbs.db
 .DS_Store
 # Archivos comprimidos generados/descargados
 *.zip
+
+# ARCA / certificados fiscales (nunca versionar)
+.arca-tickets/
+fiscal-secrets/
+*.pfx
+*.p12
+*.key.pem
+*.cert.pem

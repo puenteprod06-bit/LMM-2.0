@@ -16,7 +16,45 @@ const envPath = app.isPackaged
   : path.join(__dirname, '.env');
 dotenv.config({ path: envPath });
 
-const startServer = require('./server.js');
+// Puerto único para servidor, navegación interna y health-checks.
+const APP_PORT = String(process.env.PORT || 3000);
+const APP_URL  = `http://localhost:${APP_PORT}`;
+
+// Ruta de datos del usuario para secretos locales (certificados fiscales, tickets ARCA)
+process.env.LMM_USER_DATA = process.env.LMM_USER_DATA || app.getPath('userData');
+
+// Se pide el lock antes de restaurar: una segunda instancia no debe
+// escribir en la base mientras la primera está abierta.
+const singleInstanceLock = app.requestSingleInstanceLock();
+
+// ============================================================
+//  RESTAURACIÓN PENDIENTE (antes de abrir la base)
+// ============================================================
+// El endpoint /api/system/restore deja la copia validada como
+// "restore-pending". Se aplica acá, con la base cerrada, y se guarda
+// un respaldo de la base anterior. Debe ejecutarse ANTES de
+// require('./server.js'), que abre la DB al cargarse.
+if (singleInstanceLock) {
+  try {
+    const { applyPendingRestore } = require('./services/db-backup');
+    const { getDbPath } = require('./data-paths');
+    const dbPath = getDbPath();
+    const restored = applyPendingRestore({ dbPath });
+    if (restored.applied) {
+      logger.warn('[Restore] Base restaurada desde copia validada.');
+      if (restored.safetyBackup) logger.info('[Restore] Respaldo previo:', restored.safetyBackup);
+    }
+  } catch (err) {
+    logger.error('[Restore] Error aplicando copia pendiente:', err.message);
+    dialog.showErrorBox(
+      'Error al restaurar',
+      'No se pudo aplicar la copia de seguridad pendiente.\n\n' + err.message
+    );
+    app.exit(1);
+  }
+}
+
+const startServer = singleInstanceLock ? require('./server.js') : null;
 
 // ============================================================
 //  CRASH REPORTER
@@ -46,7 +84,7 @@ process.on('unhandledRejection',  (reason) => handleFatalError(reason, 'REJECTIO
 // ============================================================
 //  SINGLE INSTANCE LOCK
 // ============================================================
-const gotTheLock = app.requestSingleInstanceLock();
+const gotTheLock = singleInstanceLock;
 if (!gotTheLock) {
   app.quit();
 } else {
@@ -95,10 +133,9 @@ app.on('web-contents-created', (event, webContents) => {
 app.on('web-contents-created', (event, webContents) => {
   webContents.on('will-navigate', (event, navigationUrl) => {
     const url = new URL(navigationUrl);
-    const port = String(process.env.PORT || 3000);
     const isAllowed =
       url.protocol === 'file:' ||
-      (url.protocol === 'http:' && url.hostname === 'localhost' && url.port === port);
+      (url.protocol === 'http:' && url.hostname === 'localhost' && url.port === APP_PORT);
     if (!isAllowed) {
       event.preventDefault();
       logger.warn('[Hardening] Navegación bloqueada:', navigationUrl);
@@ -298,8 +335,8 @@ function createMainWindow() {
   // Chromium puede servir un index.html/pos-*.js viejo desde el disco y
   // parece que `npm start` "no toma" los cambios del repo.
   const appUrl = app.isPackaged
-    ? 'http://localhost:3000'
-    : `http://localhost:3000/?v=${Date.now()}`;
+    ? APP_URL
+    : `${APP_URL}/?v=${Date.now()}`;
   const loadApp = () => mainWindow.loadURL(appUrl);
   const readyToLoad = !app.isPackaged && mainWindow.webContents.session
     ? mainWindow.webContents.session.clearCache().then(loadApp)
@@ -320,7 +357,7 @@ function createMainWindow() {
     e.preventDefault(); // detener el cierre mientras consultamos
 
     const http = require('http');
-    const req  = http.get('http://localhost:3000/api/orders/active-count', (res) => {
+    const req  = http.get(`${APP_URL}/api/orders/active-count`, (res) => {
       let raw = '';
       res.on('data', (chunk) => { raw += chunk; });
       res.on('end', () => {
@@ -443,6 +480,9 @@ function setupAutoUpdater() {
 //  ARRANQUE PRINCIPAL
 // ============================================================
 app.on('ready', async () => {
+  // Una segunda instancia no debe abrir splash, servidor ni ventana.
+  if (!gotTheLock || !startServer) return;
+
   // 1. Splash inmediato
   createSplashWindow();
   logger.info('🖼️ Splash visible');
@@ -521,6 +561,15 @@ ipcMain.handle('win-toggle-maximize', () => {
 });
 ipcMain.handle('win-close', () => {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
+});
+
+// Reinicio solicitado tras restaurar una copia de la base.
+// app.exit evita la guardia de cierre: el archivo ya quedó pendiente
+// y se aplica antes de abrir la DB en el próximo arranque.
+ipcMain.handle('app-relaunch', () => {
+  logger.warn('[App] Reinicio solicitado por el usuario (restauración de backup).');
+  app.relaunch();
+  app.exit(0);
 });
 
 // ============================================================

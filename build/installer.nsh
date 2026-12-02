@@ -1,12 +1,12 @@
 ; ============================================================
-;  installer.nsh - La Mente Maestra v2.0.0
+;  installer.nsh - La Mente Maestra (version dinamica)
 ;  Puente Prod
 ; ============================================================
 
 
 !macro customWelcomePage
     !define MUI_WELCOMEPAGE_TITLE "Bienvenido a La Mente Maestra"
-    !define MUI_WELCOMEPAGE_TEXT "Este asistente instalara La Mente Maestra v2.0.0 en tu computadora.$\r$\n$\r$\nLa Mente Maestra es el sistema POS gastronomico todo-en-uno: gestiona pedidos, mesas, menu, inventario, empleados, cocina y reportes desde un solo lugar.$\r$\n$\r$\nTus datos se almacenan de forma local y privada en tu equipo. LMM no accede a tu informacion en ningun momento.$\r$\n$\r$\nAntes de continuar, cerra cualquier otra aplicacion abierta.$\r$\n$\r$\nHace clic en Siguiente para continuar."
+    !define MUI_WELCOMEPAGE_TEXT "Este asistente instalara La Mente Maestra v${VERSION} en tu computadora.$\r$\n$\r$\nLa Mente Maestra es el sistema POS gastronomico todo-en-uno: gestiona pedidos, mesas, menu, inventario, empleados, cocina y reportes desde un solo lugar.$\r$\n$\r$\nTus datos se almacenan de forma local y privada en tu equipo. LMM no accede a tu informacion en ningun momento.$\r$\n$\r$\nAntes de continuar, cerra cualquier otra aplicacion abierta.$\r$\n$\r$\nHace clic en Siguiente para continuar."
     !insertmacro MUI_PAGE_WELCOME
 !macroend
 
@@ -49,6 +49,6 @@
     Sleep 300
     DetailPrint "Registrando accesos directos..."
     Sleep 150
-    DetailPrint "La Mente Maestra v2.0.0 instalada correctamente."
+    DetailPrint "La Mente Maestra v${VERSION} instalada correctamente."
 
 !macroend

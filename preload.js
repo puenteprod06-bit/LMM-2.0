@@ -38,6 +38,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   winToggleMaximize: () => ipcRenderer.invoke('win-toggle-maximize'),
   winClose:          () => ipcRenderer.invoke('win-close'),
 
+  // ── Reiniciar la app (aplica una restauración pendiente) ───
+  restartApp:        () => ipcRenderer.invoke('app-relaunch'),
+
   // ── Transición ventanita de login ⇄ ventana de app completa ─
   appUnlocked: () => ipcRenderer.invoke('app-unlocked'),
   appLocked:   () => ipcRenderer.invoke('app-locked'),

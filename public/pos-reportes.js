@@ -486,13 +486,19 @@ function _renderSalesModal() {
                     </div>
                 </div>
 
-                <button class="btn btn-sm btn-secondary" style="grid-column: 1 / -1; width:100%; margin-top:5px; border-radius:10px; justify-content:center" onclick="verTicketDesdeHistorial(${o.id})">
-                    <span class="material-symbols-rounded" style="font-size:16px">visibility</span> VER TICKET DETALLADO
-                </button>
+                <div style="grid-column:1/-1;display:flex;gap:8px;margin-top:5px">
+                  <button class="btn btn-sm btn-secondary" style="flex:1;border-radius:10px;justify-content:center" onclick="verTicketDesdeHistorial(${o.id})">
+                    <span class="material-symbols-rounded" style="font-size:16px">visibility</span> VER TICKET
+                  </button>
+                  <button class="btn btn-sm btn-primary" style="flex:1;border-radius:10px;justify-content:center" onclick="emitirFacturaArcaDesdeHistorial(${o.id})">
+                    <span class="material-symbols-rounded" style="font-size:16px">receipt_long</span> FACTURAR ARCA
+                  </button>
+                </div>
+                <div id="arca-status-${o.id}" style="grid-column:1/-1;margin-top:6px;font-size:.72rem;color:var(--text3)"></div>
             </div>`;
           }).join('')}
     </div>`;
-
+  setTimeout(() => { orders.forEach(o => _refreshArcaStatus(o.id)); }, 0);
   openModal(`Ventas — ${label}`, body, `
     <button class="btn btn-secondary" onclick="closeModal()">Cerrar</button>
     <button class="btn btn-primary" onclick="printReport()"><span class="material-symbols-rounded">print</span> REPORTE COMPLETO</button>
@@ -506,6 +512,136 @@ function verTicketDesdeHistorial(orderId) {
     setTimeout(() => {
         printReceipt(o, 0);
     }, 150);
+}
+
+function _setArcaStatus(orderId, msg, color = 'var(--text3)') {
+  const el = document.getElementById(`arca-status-${orderId}`);
+  if (el) {
+    el.style.color = color;
+    el.innerHTML = msg;
+  }
+}
+
+async function _refreshArcaStatus(orderId) {
+  try {
+    const res = await fetch(`/api/arca/order/${orderId}/status`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) return;
+    const inv = data.authorized || (data.invoices || [])[0];
+    if (!inv) { _setArcaStatus(orderId, 'Sin factura ARCA'); return; }
+    if (inv.estado === 'authorized') {
+      _setArcaStatus(orderId, `✅ ARCA autorizada #${escapeHtml(inv.cbte_nro || '-')} CAE ${escapeHtml(inv.cae || '-')} <button class="btn btn-sm btn-secondary" style="padding:2px 8px;border-radius:8px" onclick="imprimirComprobanteArca(${Number(inv.id)})"><span class="material-symbols-rounded" style="font-size:14px;vertical-align:-2px">print</span> Ver comprobante</button>`, 'var(--green)');
+    } else if (inv.estado === 'uncertain') {
+      _setArcaStatus(orderId, `⚠️ Resultado incierto. <button class="btn btn-sm btn-secondary" style="padding:2px 8px;border-radius:8px" onclick="recuperarFacturaArca(${Number(inv.id)}, ${Number(orderId)})">Recuperar</button>`, 'var(--orange)');
+    } else if (inv.estado === 'pending') {
+      _setArcaStatus(orderId, `⏳ Emisión ARCA en curso... <button class="btn btn-sm btn-secondary" style="padding:2px 8px;border-radius:8px" onclick="recuperarFacturaArca(${Number(inv.id)}, ${Number(orderId)})">Consultar</button>`, 'var(--orange)');
+    } else if (inv.estado === 'conflict') {
+      _setArcaStatus(orderId, `🚫 Conflicto ARCA: revisar manualmente (factura #${Number(inv.id)})`, 'var(--red)');
+    } else if (inv.estado === 'rejected') {
+      _setArcaStatus(orderId, `❌ Rechazada: ${escapeHtml(inv.error_message || inv.error_code || 'error')}`, 'var(--red)');
+    } else {
+      _setArcaStatus(orderId, `Estado ARCA: ${escapeHtml(inv.estado)}`);
+    }
+  } catch (e) {
+    console.warn('[ARCA] status', e);
+  }
+}
+
+async function recuperarFacturaArca(invoiceId, orderId) {
+  try {
+    if (!confirm('¿Consultar/recuperar este comprobante en ARCA?')) return;
+    _setArcaStatus(orderId, 'Consultando ARCA...', 'var(--orange)');
+    const res = await fetch(`/api/arca/invoice/${invoiceId}/recover`, { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.success) {
+      const inv = data.invoice || {};
+      toast(`✅ ARCA recuperada #${inv.cbte_nro || ''} CAE ${inv.cae || ''}`, 'success');
+    } else if (data.retryable) {
+      toast('ARCA informó no emitido. Podés reintentar la emisión.', 'warning');
+    } else if (data.conflict) {
+      toast('Conflicto ARCA: el número existe con otros datos. Revisión manual.', 'error');
+    } else {
+      toast('❌ ARCA: ' + (data.error || 'No se pudo recuperar'), 'error');
+    }
+    await _refreshArcaStatus(orderId);
+  } catch (e) {
+    console.error('[ARCA] recover', e);
+    toast('❌ ARCA: ' + (e.message || 'Error'), 'error');
+    await _refreshArcaStatus(orderId);
+  }
+}
+
+function _imprimirHtmlFiscal(html, label) {
+  const iframe = document.createElement('iframe');
+  iframe.setAttribute('aria-hidden', 'true');
+  iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+  document.body.appendChild(iframe);
+  const doc = iframe.contentWindow.document;
+  doc.open();
+  doc.write(html);
+  doc.close();
+  setTimeout(() => {
+    try {
+      iframe.contentWindow.focus();
+      iframe.contentWindow.print();
+    } catch (e) {
+      console.error('[ARCA] print', e);
+      toast('No se pudo abrir el diálogo de impresión', 'error');
+    }
+    setTimeout(() => iframe.remove(), 60000);
+  }, 250);
+}
+
+async function imprimirComprobanteArca(invoiceId) {
+  try {
+    toast('Preparando comprobante...', 'info');
+    const res = await fetch(`/api/arca/invoice/${invoiceId}/ticket`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success || !data.html) {
+      throw new Error(data.error || `HTTP ${res.status}`);
+    }
+    _imprimirHtmlFiscal(data.html, `arca-${invoiceId}`);
+    toast('Comprobante fiscal listo para imprimir', 'success');
+  } catch (e) {
+    console.error('[ARCA] ticket', e);
+    toast('❌ ARCA: ' + (e.message || 'No se pudo generar el comprobante'), 'error');
+  }
+}
+
+async function emitirFacturaArcaDesdeHistorial(orderId) {
+  try {
+    if (!confirm(`¿Emitir factura ARCA para la orden #${orderId}?`)) return;
+    toast('Emitiendo factura ARCA...', 'info');
+    _setArcaStatus(orderId, 'Emitiendo en ARCA...', 'var(--orange)');
+    const res = await fetch('/api/arca/invoice', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderId })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) {
+      if (data.uncertain) {
+        toast('⚠️ Resultado incierto en ARCA. Usá “Recuperar/Consultar”.', 'warning');
+        await _refreshArcaStatus(orderId);
+        return;
+      }
+      if (data.pending) {
+        toast('Ya hay una emisión ARCA en curso para esta orden.', 'warning');
+        await _refreshArcaStatus(orderId);
+        return;
+      }
+      throw new Error(data.error || `HTTP ${res.status}`);
+    }
+    const inv = data.invoice || {};
+    const cae = inv.cae ? ` CAE ${inv.cae}` : '';
+    const nro = inv.cbte_nro ? ` #${inv.cbte_nro}` : '';
+    toast(`✅ Factura ARCA emitida${nro}${cae}`, 'success');
+    await _refreshArcaStatus(orderId);
+  } catch (e) {
+    console.error('[ARCA] factura', e);
+    toast('❌ ARCA: ' + (e.message || 'Error'), 'error');
+    await _refreshArcaStatus(orderId);
+  }
 }
 let reportsChartInstance = null;
 function updateReportsChart() {

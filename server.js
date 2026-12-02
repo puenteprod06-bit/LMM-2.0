@@ -14,7 +14,7 @@ const { Server } = require('socket.io');
 const appRoot = __dirname;
 
 const logger                 = require(path.join(appRoot, 'logger.js'));
-const { db }                 = require(path.join(appRoot, 'db.js'));
+const { db, dbPath }         = require(path.join(appRoot, 'db.js'));
 const { registerAuthRoutes } = require(path.join(appRoot, 'auth.js'));
 const Validator              = require(path.join(appRoot, 'validator.js'));
 
@@ -34,6 +34,7 @@ const ordersRoutes                                  = require('./routes/orders')
 const printerRoutes                                 = require('./routes/printer');
 const systemRoutes                                  = require('./routes/system');
 const mercadopagoRoutes                             = require('./routes/mercadopago');
+const arcaRoutes                                    = require('./routes/arca');
 const agentsRoutes                                  = require('./routes/agents');
 const { runAgent }                                  = require('./services/agents');
 
@@ -150,7 +151,8 @@ const ctx = {
   Validator,
   io,
   splitAndPrint,
-  runAgent
+  runAgent,
+  dbPath,
 };
 
 // ── Registro de rutas ─────────────────────────────────────────
@@ -170,16 +172,22 @@ app.use('/api/orders',        ordersRoutes(db, ctx));
 app.use('/api/printer',       printerRoutes(db, ctx));
 app.use('/api/system',        systemRoutes(db, ctx));
 app.use('/api/mp',            mercadopagoRoutes(db, ctx));
+app.use('/api/arca',          arcaRoutes(db, ctx));
 app.use('/api/agents',        agentsRoutes(db, ctx));
 
 // /api/printer-config — alias explicito para el panel de configuracion
 // Express Router no acepta paths que empiezan con '-', asi que lo manejamos aqui
 app.get('/api/ping', requireSession(db), (req, res) => {
+  let version = 'desconocida';
+  try { version = require(path.join(appRoot, 'package.json')).version; } catch { /* ignore */ }
+  let dbOk = false;
+  try { db._native.prepare('SELECT 1').get(); dbOk = true; } catch { /* ignore */ }
   res.json({
     app: 'LMMAPP',
     name: 'LMMAPP Server',
-    version: '1.0.0',
+    version,
     uptime: Math.floor(process.uptime()),
+    db: dbOk ? 'ok' : 'error',
   })
 })
 
@@ -216,7 +224,7 @@ app.post('/print', requireSession(db), (req, res, next) => {
 
 // ── Servicios background ──────────────────────────────────────
 loadPrinterConfigFromDB(db._native);
-startAutoBackup();
+startAutoBackup(db._native, { dbPath });
 
 // ── Reanudar sincronización con la nube si ya estaba vinculada ──
 // (initSync antes solo se llamaba desde el botón "Vincular con la

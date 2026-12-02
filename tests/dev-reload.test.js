@@ -10,7 +10,9 @@ describe('npm start en desarrollo', () => {
     expect(main).toContain("app.on('second-instance'");
     expect(main).toContain('reloadIgnoringCache()');
     expect(main).toContain('clearCache()');
-    expect(main).toContain("http://localhost:3000/?v=${Date.now()}");
+    expect(main).toContain('const APP_PORT = String(process.env.PORT || 3000)');
+    expect(main).toContain('${APP_URL}/?v=${Date.now()}');
+    expect(main).not.toContain('http://localhost:3000');
     expect(main).toContain('!app.isPackaged');
   });
 });

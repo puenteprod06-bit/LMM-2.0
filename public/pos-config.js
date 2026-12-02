@@ -126,8 +126,8 @@ function _cfgSwitch(tab) {
     case 'ventas':    el.innerHTML = _tabVentas();    setTimeout(_loadVentasConfig, 0); break;
     case 'ticket':    el.innerHTML = _tabTicket();    setTimeout(() => { loadPrinterConfig(); _loadTicketConfig(); }, 0); break;
     case 'operacion': el.innerHTML = _tabOperacion(); setTimeout(_loadOperConfig,   0); break;
-    case 'integraciones': el.innerHTML = _tabIntegraciones(); setTimeout(loadMpConfig, 100); setTimeout(_loadSyncStatus, 100); break;
-    case 'datos':     el.innerHTML = _tabDatos();     break;
+    case 'integraciones': el.innerHTML = _tabIntegraciones(); setTimeout(loadMpConfig, 100); setTimeout(_loadSyncStatus, 100); setTimeout(loadArcaConfig, 100); break;
+    case 'datos':     el.innerHTML = _tabDatos(); setTimeout(loadSqliteBackups, 0); break;
   }
 }
 
@@ -1061,11 +1061,11 @@ function _tabIntegraciones() {
         <label style="font-size:.72rem;font-weight:700;color:var(--text2);text-transform:uppercase;
                       letter-spacing:.5px;display:block;margin-bottom:4px">${esc(f.label)}</label>
         ${f.type === 'textarea'
-          ? `<textarea rows="3" placeholder="${esc(f.placeholder || '')}"
+          ? `<textarea rows="3" ${f.id ? `id="${f.id}"` : ''} placeholder="${esc(f.placeholder || '')}"
                style="width:100%;background:var(--bg2);border:1px solid var(--bg4);border-radius:8px;
                       padding:8px 10px;color:var(--text);font-size:.82rem;resize:vertical;
                       font-family:monospace">${esc(f.value || '')}</textarea>`
-          : `<input type="${f.type || 'text'}" placeholder="${esc(f.placeholder || '')}" value="${esc(f.value || '')}"
+          : `<input ${f.id ? `id="${f.id}"` : ''} type="${f.type || 'text'}" placeholder="${esc(f.placeholder || '')}" value="${esc(f.value || '')}"
                style="width:100%;background:var(--bg2);border:1px solid var(--bg4);border-radius:8px;
                       padding:8px 10px;color:var(--text);font-size:.82rem;font-family:${f.mono ? 'monospace' : 'inherit'}">`
         }
@@ -1160,18 +1160,24 @@ function _tabIntegraciones() {
       id: 'fiscal',
       icon: 'gavel',
       name: 'Fiscal AR — AFIP',
-      desc: 'Facturación electrónica, tickets fiscales, libro IVA y CAE automático.',
-      badge: 'PRÓXIMAMENTE',
+      desc: 'Facturación electrónica ARCA/AFIP (WSFEv1) con CAE. MVP: emisión manual por orden.',
       fields: [
-        { label: 'CUIT del negocio', type: 'text', placeholder: 'ej. 20-12345678-9', mono: true },
-        { label: 'Punto de Venta AFIP', type: 'text', placeholder: 'ej. 0001', mono: true,
-          hint: 'Número de punto de venta habilitado ante AFIP por tu contador' },
-        { label: 'Certificado digital (.crt)', type: 'textarea', placeholder: '-----BEGIN CERTIFICATE-----\n...',
-          hint: 'Generado en el portal de AFIP → Administración de Certificados Digitales' },
-        { label: 'Clave privada (.key)', type: 'textarea', placeholder: '-----BEGIN PRIVATE KEY-----\n...',
-          hint: 'Archivo .key generado junto al certificado. Se guarda encriptado.' },
+        { label: 'Habilitar ARCA (1=si, 0=no)', type: 'text', id: 'arca-enabled', placeholder: '0', mono: true,
+          hint: 'MVP: usá 1 para habilitar. No se emite automáticamente al cobrar.' },
+        { label: 'CUIT emisor', type: 'text', id: 'arca-cuit', placeholder: 'ej. 20123456789', mono: true },
+        { label: 'Punto de venta', type: 'text', id: 'arca-ptovta', placeholder: 'ej. 1', mono: true },
+        { label: 'Producción (1=si, 0=homologación)', type: 'text', id: 'arca-production', placeholder: '0', mono: true },
+        { label: 'Ruta certificado (.crt/.pem)', type: 'text', id: 'arca-cert-path', placeholder: 'C:\\ruta\\certificado.crt', mono: true,
+          hint: 'Ruta local fuera del repo. No se sube ni se versiona.' },
+        { label: 'Ruta clave privada (.key/.pem)', type: 'text', id: 'arca-key-path', placeholder: 'C:\\ruta\\clave.key', mono: true,
+          hint: 'Ruta local fuera del repo. No se expone por API.' },
+        { label: 'Tipo comprobante (6=B, 1=A, 11=C)', type: 'text', id: 'arca-cbte-tipo', placeholder: '6', mono: true },
+        { label: 'Condición IVA emisor', type: 'text', id: 'arca-condicion-iva', placeholder: 'ej. Responsable Inscripto',
+          hint: 'Se imprime en el comprobante fiscal. Ej.: Responsable Inscripto, Monotributista, Exento.' },
+        { label: 'Ingresos Brutos', type: 'text', id: 'arca-iibb', placeholder: 'ej. 901-234567-8', mono: true },
+        { label: 'Inicio de actividades', type: 'text', id: 'arca-inicio', placeholder: 'ej. 01/03/2020', mono: true },
       ],
-      docsUrl: 'https://www.afip.gob.ar/ws/documentacion/arquitectura-ws-aplicaciones.asp'
+      docsUrl: 'https://www.arca.gob.ar/ws/documentacion/ws-factura-electronica.asp'
     })}
 
     <!-- ── PEDIDOSYA ── -->
@@ -1265,6 +1271,26 @@ function _tabDatos() {
         </div>
         <button class="btn btn-primary btn-block" id="btn-save-version" style="margin-bottom:20px" onclick="saveVersionManual(this)">
           <span class="material-symbols-rounded">save</span> Guardar Versión Actual
+        </button>
+
+        <hr style="border:none;border-top:1px solid var(--bg4);margin:14px 0">
+        <p style="font-size:.65rem;font-weight:800;color:var(--text3);margin-bottom:8px;text-transform:uppercase;">Copias completas SQLite</p>
+        <p style="font-size:.72rem;color:var(--text3);margin-bottom:10px">Copia consistente de toda la base (ventas, menú, inventario, fiscal). Descargala o restaurá una copia validada.</p>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px">
+          <button class="btn btn-secondary" onclick="crearBackupSqlite(this)">
+            <span class="material-symbols-rounded">inventory_2</span> Crear copia
+          </button>
+          <button class="btn btn-secondary" onclick="loadSqliteBackups()">
+            <span class="material-symbols-rounded">refresh</span> Actualizar
+          </button>
+        </div>
+        <div id="sqlite-backups-list" style="font-size:.75rem;color:var(--text3)">Cargando copias...</div>
+
+        <hr style="border:none;border-top:1px solid var(--bg4);margin:14px 0">
+        <p style="font-size:.65rem;font-weight:800;color:var(--text3);margin-bottom:8px;text-transform:uppercase;">Diagnóstico para soporte</p>
+        <p style="font-size:.72rem;color:var(--text3);margin-bottom:10px">Versión, estado de la base, copias, sincronización, ARCA e impresoras. No incluye contraseñas ni claves.</p>
+        <button class="btn btn-secondary btn-block" onclick="descargarDiagnostico(this)">
+          <span class="material-symbols-rounded">monitor_heart</span> Descargar diagnóstico
         </button>
         <input type="file" id="imp" accept=".json" style="display:none" onchange="importData(this)">
         <div class="backup-history">
@@ -1588,6 +1614,149 @@ function restoreBackup(id) {
   );
 }
 
+// ── Copias completas SQLite (backup/restore) ─────────────────
+function _fmtBackupSize(bytes) {
+  const n = Number(bytes) || 0;
+  if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + ' MB';
+  if (n >= 1024) return (n / 1024).toFixed(0) + ' KB';
+  return n + ' B';
+}
+
+function _fmtBackupDate(ts) {
+  const d = new Date(Number(ts) || Date.now());
+  return d.toLocaleString('es-AR');
+}
+
+async function crearBackupSqlite(btn) {
+  if (btn) { btn.disabled = true; btn.textContent = 'Creando...'; }
+  try {
+    toast('Creando copia consistente...', 'info');
+    const res = await fetch('/api/system/backup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) throw new Error(data.error || `HTTP ${res.status}`);
+    toast('✅ Copia creada: ' + data.backup.file, 'success');
+    await loadSqliteBackups();
+  } catch (e) {
+    console.error('[Backup SQLite]', e);
+    toast('Error al crear copia: ' + e.message, 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = '<span class="material-symbols-rounded">inventory_2</span> Crear copia'; }
+  }
+}
+
+async function loadSqliteBackups() {
+  const el = document.getElementById('sqlite-backups-list');
+  if (!el) return;
+  el.innerHTML = 'Cargando copias...';
+  try {
+    const res = await fetch('/api/system/backups');
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) throw new Error(data.error || `HTTP ${res.status}`);
+    const pending = data.pendingRestore
+      ? `<div style="padding:10px;border:1px solid rgba(245,158,11,.4);background:rgba(245,158,11,.08);border-radius:10px;margin-bottom:10px;color:#f59e0b;font-weight:700">
+           ⏳ Hay una restauración pendiente. Se aplicará al reiniciar la app.
+           <button class="btn btn-sm btn-secondary" style="margin-left:8px;padding:2px 8px;border-radius:8px" onclick="cancelarRestauracionPendiente()">Cancelar</button>
+         </div>`
+      : '';
+    const rows = (data.backups || []).map(b => `
+      <div class="backup-item" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--bg4)">
+        <div class="backup-info" style="display:flex;flex-direction:column;gap:2px">
+          <span class="backup-date" style="font-weight:700">${_fmtBackupDate(b.createdAt)}</span>
+          <span class="backup-tag" style="font-size:.68rem;color:var(--text3)">${b.file} · ${_fmtBackupSize(b.size)}</span>
+        </div>
+        <div style="display:flex;gap:6px;flex-shrink:0">
+          <button class="btn-restore-mini" onclick="descargarBackupSqlite('${b.file}')">Descargar</button>
+          <button class="btn-restore-mini" onclick="restaurarBackupSqlite('${b.file}')">Restaurar</button>
+        </div>
+      </div>`).join('');
+    el.innerHTML = pending + (rows || `<div style="text-align:center;padding:10px;font-style:italic">No hay copias SQLite todavía.</div>`);
+  } catch (e) {
+    console.error('[Backups SQLite]', e);
+    el.innerHTML = `<div style="color:var(--red)">No se pudieron cargar las copias: ${e.message}</div>`;
+  }
+}
+
+function descargarBackupSqlite(file) {
+  const a = document.createElement('a');
+  a.href = '/api/system/backups/' + encodeURIComponent(file) + '/download';
+  a.download = file;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+function restaurarBackupSqlite(file) {
+  confirmDialog(
+    '⚠️ Restaurar copia SQLite',
+    `Se reemplazará TODA la base actual con la copia <b>${escapeHtml(file)}</b> al reiniciar la app. Antes se guardará un respaldo de la base actual. ¿Continuás?`,
+    async function () {
+      const password = window.prompt('Contraseña de propietario para confirmar la restauración:');
+      if (!password) return;
+      try {
+        toast('Validando copia...', 'info');
+        const res = await fetch('/api/system/restore', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ file, password })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success) throw new Error(data.error || `HTTP ${res.status}`);
+
+        toast('✅ Copia validada. Reiniciá la app para aplicarla.', 'success');
+        await loadSqliteBackups();
+        if (window.electronAPI && typeof window.electronAPI.restartApp === 'function') {
+          confirmDialog(
+            'Reiniciar aplicación',
+            'La copia se aplicará al reiniciar. ¿Querés reiniciar ahora?',
+            function () { window.electronAPI.restartApp(); },
+            { confirmText: 'Reiniciar' }
+          );
+        }
+      } catch (e) {
+        console.error('[Restore SQLite]', e);
+        toast('Error al restaurar: ' + e.message, 'error');
+      }
+    },
+    { danger: true, confirmText: 'Restaurar' }
+  );
+}
+
+async function cancelarRestauracionPendiente() {
+  try {
+    const res = await fetch('/api/system/restore/cancel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) throw new Error(data.error || `HTTP ${res.status}`);
+    toast('Restauración pendiente cancelada', 'success');
+    await loadSqliteBackups();
+  } catch (e) {
+    toast('Error al cancelar: ' + e.message, 'error');
+  }
+}
+
+async function descargarDiagnostico(btn) {
+  if (btn) { btn.disabled = true; }
+  try {
+    const res = await fetch('/api/system/diagnostics');
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) throw new Error(data.error || `HTTP ${res.status}`);
+    const blob = new Blob([JSON.stringify(data.diagnostics, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `lmm-diagnostico-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    toast('Diagnóstico descargado', 'success');
+  } catch (e) {
+    console.error('[Diagnóstico]', e);
+    toast('Error al generar diagnóstico: ' + e.message, 'error');
+  } finally {
+    if (btn) { btn.disabled = false; }
+  }
+}
+
 // ── Formatear Sistema ────────────────────────────────────────
 async function resetSystem() {
   const ok = await confirmDialog(
@@ -1691,8 +1860,87 @@ async function _saveIntegration(id) {
     await _saveMpConfig();
   } else if (id === 'sync') {
     await _saveSyncConfig();
+  } else if (id === 'fiscal') {
+    await _saveArcaConfig();
   } else {
     toast('Esta integración estará disponible próximamente', 'info');
+  }
+}
+
+async function loadArcaConfig() {
+  try {
+    const res = await fetch('/api/arca/config');
+    if (!res.ok) return;
+    const data = await res.json();
+    const cfg = data.config || {};
+    const setVal = (id, val) => { const el = document.getElementById(id); if (el && val !== undefined && val !== null && val !== '') el.value = String(val); };
+    setVal('arca-enabled', cfg.enabled ? '1' : '0');
+    setVal('arca-cuit', cfg.cuit || '');
+    setVal('arca-ptovta', cfg.ptoVta || '');
+    setVal('arca-production', cfg.production ? '1' : '0');
+    setVal('arca-cbte-tipo', cfg.cbteTipo || '6');
+    setVal('arca-condicion-iva', cfg.condicionIva || '');
+    setVal('arca-iibb', cfg.ingresosBrutos || '');
+    setVal('arca-inicio', cfg.inicioActividades || '');
+    const certEl = document.getElementById('arca-cert-path');
+    const keyEl = document.getElementById('arca-key-path');
+    if (certEl && cfg.hasCertPath) certEl.placeholder = `Guardado (${cfg.certPath || 'ruta local'})`;
+    if (keyEl && cfg.hasKeyPath) keyEl.placeholder = `Guardado (${cfg.keyPath || 'ruta local'})`;
+
+    const nameEl = document.querySelector('#int-card-fiscal [style*="font-weight:700;font-size:.92rem"]');
+    if (nameEl && !document.querySelector('#int-card-fiscal .int-status-badge')) {
+      const badge = document.createElement('span');
+      badge.className = 'int-status-badge';
+      const ok = !!cfg.enabled;
+      badge.style.cssText = `font-size:.6rem;font-weight:800;padding:2px 8px;border-radius:20px;letter-spacing:.5px;margin-left:4px;background:${ok ? 'rgba(34,197,94,.15)' : 'var(--bg4)'};color:${ok ? '#22c55e' : 'var(--text3)'}`;
+      badge.textContent = ok ? '✓ HABILITADO' : 'DESHABILITADO';
+      nameEl.parentNode.insertBefore(badge, nameEl.nextSibling);
+    }
+  } catch (e) {
+    console.warn('[ARCA] Error cargando config:', e.message);
+  }
+}
+
+async function _saveArcaConfig() {
+  const btn = document.getElementById('int-save-btn-fiscal');
+  const v = id => document.getElementById(id)?.value?.trim() ?? '';
+  const body = {
+    enabled: v('arca-enabled') === '1',
+    cuit: v('arca-cuit'),
+    ptoVta: v('arca-ptovta'),
+    production: v('arca-production') === '1',
+    cbteTipo: v('arca-cbte-tipo') || '6',
+    condicionIva: v('arca-condicion-iva'),
+    ingresosBrutos: v('arca-iibb'),
+    inicioActividades: v('arca-inicio'),
+  };
+  const certPath = v('arca-cert-path');
+  const keyPath = v('arca-key-path');
+  if (certPath) body.certPath = certPath;
+  if (keyPath) body.keyPath = keyPath;
+
+  if (body.enabled) {
+    if (!body.cuit) return toast('Ingresá CUIT emisor', 'error');
+    if (!body.ptoVta) return toast('Ingresá punto de venta', 'error');
+  }
+
+  if (btn) { btn.disabled = true; btn.textContent = 'Guardando...'; }
+  try {
+    const res = await fetch('/api/arca/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) throw new Error(data.error || `Error ${res.status}`);
+    toast('✅ Configuración ARCA guardada', 'success');
+    const oldBadge = document.querySelector('#int-card-fiscal .int-status-badge');
+    if (oldBadge) oldBadge.remove();
+    await loadArcaConfig();
+  } catch (e) {
+    toast('❌ ' + e.message, 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = '<span class="material-symbols-rounded" style="font-size:14px">save</span> GUARDAR'; }
   }
 }
 

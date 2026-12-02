@@ -3,15 +3,33 @@
 const { Router }     = require('express');
 const logger     = require('../logger');
 const bcrypt        = require('bcrypt');
+const path          = require('path');
+const fs            = require('fs');
 const { loadSampleData }  = require('../seeds/sample-data');
+const {
+  createSnapshot,
+  listSnapshots,
+  resolveBackupDir,
+  stageRestore,
+  hasPendingRestore,
+  cancelPendingRestore,
+} = require('../services/db-backup');
 
 const asyncHandler = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+function verifyOwnerPassword(native, password) {
+  if (!password) return false;
+  const row = native.prepare('SELECT master_pass FROM config WHERE id = 1').get();
+  if (!row || !row.master_pass) return false;
+  if (!row.master_pass.startsWith('$2b$')) return password === row.master_pass;
+  try { return bcrypt.compareSync(password, row.master_pass); } catch { return false; }
+}
 
 // ============================================================
 //  RUTAS DE SISTEMA  —  /api/system/*
 //  Incluye: reset de datos, import/export, factory-reset
 // ============================================================
-module.exports = function systemRoutes(db, { requireOwner, notifyChange }) {
+module.exports = function systemRoutes(db, { requireOwner, notifyChange, dbPath }) {
   const router = Router();
 
   // POST /api/system/reset  — borrar datos operativos (pedidos, menú, etc.)
@@ -208,6 +226,192 @@ module.exports = function systemRoutes(db, { requireOwner, notifyChange }) {
       logger.warn('[SAMPLE-DATA] No se cargaron datos:', err.message);
       res.status(status).json({ success: false, error: err.message });
     }
+  }));
+
+  // ── Copias SQLite consistentes ─────────────────────────────
+  function backupDirOrThrow() {
+    if (!dbPath) throw Object.assign(new Error('Ruta de base de datos no disponible'), { status: 500 });
+    return resolveBackupDir(dbPath);
+  }
+
+  // POST /api/system/backup — crear copia consistente ahora
+  router.post('/backup', requireOwner, asyncHandler(async (req, res) => {
+    const native = db._native;
+    if (!native) return res.status(500).json({ success: false, error: 'Error interno: instancia DB no disponible' });
+    try {
+      const snapshot = await createSnapshot(native, {
+        dbPath,
+        prefix: 'manual',
+        keep: 30,
+      });
+      logger.info('[BACKUP] Copia manual creada:', snapshot.file);
+      res.json({ success: true, backup: snapshot });
+    } catch (err) {
+      logger.error('[BACKUP] Error creando copia:', err.message);
+      res.status(err.status || 500).json({ success: false, error: err.message, code: err.code });
+    }
+  }));
+
+  // GET /api/system/backups — listar copias disponibles
+  router.get('/backups', requireOwner, asyncHandler(async (req, res) => {
+    const dir = backupDirOrThrow();
+    res.json({ success: true, pendingRestore: hasPendingRestore(dbPath), backups: listSnapshots(dir) });
+  }));
+
+  // GET /api/system/backups/:file/download — descargar copia
+  router.get('/backups/:file/download', requireOwner, asyncHandler(async (req, res) => {
+    const dir = backupDirOrThrow();
+    const name = path.basename(String(req.params.file || ''));
+    const filePath = path.join(dir, name);
+    if (name !== req.params.file || !fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+      return res.status(404).json({ success: false, error: 'Copia no encontrada', code: 'BACKUP_NOT_FOUND' });
+    }
+    res.download(filePath, name);
+  }));
+
+  // POST /api/system/restore — dejar una copia validada como pendiente
+  router.post('/restore', requireOwner, asyncHandler(async (req, res) => {
+    const native = db._native;
+    if (!native) return res.status(500).json({ success: false, error: 'Error interno: instancia DB no disponible' });
+
+    const { file, password } = req.body || {};
+    if (!file) return res.status(400).json({ success: false, error: 'Archivo requerido' });
+    if (!verifyOwnerPassword(native, password)) {
+      return res.status(401).json({ success: false, error: 'Contraseña de propietario incorrecta', code: 'INVALID_PASSWORD' });
+    }
+
+    try {
+      const staged = stageRestore(native, {
+        dbPath,
+        backupDir: backupDirOrThrow(),
+        sourceFile: file,
+      });
+      logger.warn('[RESTORE] Copia validada y pendiente de aplicar al reiniciar:', staged.source);
+      res.json({
+        success: true,
+        restartRequired: true,
+        message: 'Copia validada. Al reiniciar la app se aplicará y se guardará un respaldo de la base actual.',
+        staged,
+      });
+    } catch (err) {
+      logger.error('[RESTORE] Error preparando restauración:', err.message);
+      res.status(err.status || 500).json({ success: false, error: err.message, code: err.code });
+    }
+  }));
+
+  // POST /api/system/restore/cancel — descartar restauración pendiente
+  router.post('/restore/cancel', requireOwner, asyncHandler(async (req, res) => {
+    const removed = cancelPendingRestore(dbPath);
+    res.json({ success: true, removed });
+  }));
+
+  // GET /api/system/diagnostics — estado operativo para soporte (solo owner)
+  router.get('/diagnostics', requireOwner, asyncHandler(async (req, res) => {
+    const native = db._native;
+    if (!native) return res.status(500).json({ success: false, error: 'Error interno: instancia DB no disponible' });
+
+    const diagnostics = {
+      generatedAt: new Date().toISOString(),
+      app: {},
+      database: {},
+      backups: {},
+      sync: {},
+      fiscal: {},
+      printers: {},
+    };
+
+    try {
+      const pkg = require('../package.json');
+      diagnostics.app = {
+        name: pkg.name,
+        version: pkg.version,
+        uptimeSeconds: Math.floor(process.uptime()),
+        pid: process.pid,
+        platform: process.platform,
+        arch: process.arch,
+        node: process.versions.node,
+        electron: process.versions.electron || null,
+      };
+    } catch (err) { diagnostics.app = { error: err.message }; }
+
+    try {
+      const dbFile = dbPath && fs.existsSync(dbPath) ? fs.statSync(dbPath) : null;
+      const walPath = dbPath ? `${dbPath}-wal` : null;
+      const walFile = walPath && fs.existsSync(walPath) ? fs.statSync(walPath) : null;
+      diagnostics.database = {
+        path: dbPath || null,
+        exists: !!dbFile,
+        sizeBytes: dbFile ? dbFile.size : 0,
+        walSizeBytes: walFile ? walFile.size : 0,
+        journalMode: native.pragma('journal_mode', { simple: true }),
+        pageCount: native.pragma('page_count', { simple: true }),
+        pageSize: native.pragma('page_size', { simple: true }),
+        foreignKeys: native.pragma('foreign_keys', { simple: true }),
+      };
+    } catch (err) { diagnostics.database = { path: dbPath || null, error: err.message }; }
+
+    try {
+      const dir = dbPath ? resolveBackupDir(dbPath) : null;
+      const snapshots = dir ? listSnapshots(dir) : [];
+      diagnostics.backups = {
+        directory: dir,
+        count: snapshots.length,
+        latest: snapshots[0] || null,
+        pendingRestore: dbPath ? hasPendingRestore(dbPath) : false,
+      };
+    } catch (err) { diagnostics.backups = { error: err.message }; }
+
+    try {
+      const activation = require('../services/inventory-sync-v8/activation');
+      const cloudCfg = activation.readConfig(native);
+      const state = activation.evaluate(cloudCfg);
+      diagnostics.sync = {
+        cloudLinked: !!(cloudCfg && cloudCfg.cloud_restaurant_id),
+        supabaseConfigured: !!(cloudCfg && cloudCfg.supabase_url && cloudCfg.supabase_anon_key),
+        v8Enabled: state.enabled,
+        v8Reasons: state.reasons,
+      };
+    } catch (err) { diagnostics.sync = { error: err.message }; }
+
+    try {
+      const arca = require('../services/arca');
+      const cfg = arca.getConfig(native);
+      diagnostics.fiscal = {
+        enabled: cfg.enabled,
+        environment: cfg.production ? 'production' : 'homologation',
+        cuitConfigured: !!cfg.cuit,
+        ptoVta: cfg.ptoVta || null,
+        certConfigured: !!cfg.certPath,
+        keyConfigured: !!cfg.keyPath,
+        cbteTipo: cfg.cbteTipo,
+        condicionIva: cfg.condicionIva || null,
+      };
+      try {
+        const rows = native.prepare(
+          'SELECT estado, COUNT(*) AS total FROM fiscal_invoices GROUP BY estado'
+        ).all();
+        diagnostics.fiscal.invoicesByState = rows.reduce((acc, row) => {
+          acc[row.estado] = row.total;
+          return acc;
+        }, {});
+        diagnostics.fiscal.lastInvoice = native.prepare(
+          'SELECT id, order_id, estado, cae, created_at FROM fiscal_invoices ORDER BY id DESC LIMIT 1'
+        ).get() || null;
+      } catch { /* tabla fiscal aún no creada */ }
+    } catch (err) { diagnostics.fiscal = { error: err.message }; }
+
+    try {
+      const { getPrinterConfig } = require('../services/printer');
+      const printerCfg = getPrinterConfig() || {};
+      diagnostics.printers = Object.fromEntries(
+        Object.entries(printerCfg).map(([area, cfg]) => [area, {
+          enabled: !!(cfg && cfg.enabled),
+          configured: !!(cfg && (cfg.interface || cfg.name || cfg.path)),
+        }])
+      );
+    } catch (err) { diagnostics.printers = { error: err.message }; }
+
+    res.json({ success: true, diagnostics });
   }));
 
   // GET /api/system/export  — exportar toda la DB como JSON

@@ -29,6 +29,7 @@ const inventoryRoutes = require('../../routes/inventory');
 const { tablesRouter, zonesRouter } = require('../../routes/tables');
 const { requireSession, requireOwner } = require('../../middleware/requireAuth');
 const agentsRoutes    = require('../../routes/agents');
+const arcaRoutes      = require('../../routes/arca');
 const errorHandler   = require('../../middleware/errorHandler');
 
 // ── Definiciones de tablas ──────────────────────────────────────
@@ -235,6 +236,44 @@ const TABLE_DEFINITIONS = [
     deleted INTEGER DEFAULT 0
   )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_stock_movements_uuid ON stock_movements(uuid)`,
+  `CREATE TABLE IF NOT EXISTS integrations (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at INTEGER NOT NULL DEFAULT 0
+  )`,
+  `CREATE TABLE IF NOT EXISTS fiscal_invoices (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id INTEGER NOT NULL,
+    cbte_tipo INTEGER NOT NULL,
+    pto_vta INTEGER NOT NULL,
+    cbte_nro INTEGER,
+    doc_tipo INTEGER DEFAULT 99,
+    doc_nro TEXT DEFAULT '0',
+    concepto INTEGER DEFAULT 1,
+    moneda TEXT DEFAULT 'PES',
+    cotizacion REAL DEFAULT 1,
+    total REAL NOT NULL DEFAULT 0,
+    neto REAL DEFAULT 0,
+    iva REAL DEFAULT 0,
+    cae TEXT,
+    cae_vto TEXT,
+    resultado TEXT,
+    estado TEXT NOT NULL DEFAULT 'pending',
+    error_code TEXT,
+    error_message TEXT,
+    request_json TEXT,
+    response_json TEXT,
+    qr_url TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    issued_at INTEGER,
+    issued_by_name TEXT,
+    issued_by_role TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_fiscal_invoices_order_id ON fiscal_invoices(order_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_fiscal_invoices_estado ON fiscal_invoices(estado)`,
+  `CREATE INDEX IF NOT EXISTS idx_fiscal_invoices_cbte ON fiscal_invoices(pto_vta, cbte_tipo, cbte_nro)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_fiscal_invoices_order_active ON fiscal_invoices(order_id) WHERE estado IN ('authorized','pending','uncertain')`,
 ];
 
 // Hash bcrypt de 'testpass123' calculado una vez al cargar el módulo.
@@ -244,11 +283,13 @@ const BCRYPT_HASH = bcrypt.hashSync('testpass123', 10);
 /**
  * @param {object} opts
  * @param {boolean} [opts.withOwnerSession=true]  - Pre-insertar sesión de owner
+ * @param {string|null} [opts.dbFile=null]        - Archivo SQLite real (para backup/restore); por defecto :memory:
  * @returns {{ app: import('express').Express, db: object, notifyChange: jest.Mock }}
  */
-function buildTestApp({ withOwnerSession = true } = {}) {
-  // DB en memoria — completamente aislada, sin side effects
-  const native = new Database(':memory:');
+function buildTestApp({ withOwnerSession = true, dbFile = null } = {}) {
+  // DB en memoria por defecto — completamente aislada, sin side effects.
+  // dbFile permite probar rutas que necesitan un archivo real (backup/restore).
+  const native = new Database(dbFile || ':memory:');
 
   // Crear cada tabla por separado para evitar conflictos con sqlite_sequence
   for (const sql of TABLE_DEFINITIONS) {
@@ -381,6 +422,7 @@ function buildTestApp({ withOwnerSession = true } = {}) {
     Validator,
     io:          null,
     splitAndPrint,
+    dbPath:      dbFile || undefined,
     runAgent:    jest.fn().mockResolvedValue({
       agente: 'demanda', version: '1.0', resumen: 'ok', hallazgos: [], estado: 'ok'
     }),
@@ -423,6 +465,10 @@ function buildTestApp({ withOwnerSession = true } = {}) {
 
   try {
     app.use('/api/agents', agentsRoutes(db, ctx));
+  } catch (_) { /* opcional */ }
+
+  try {
+    app.use('/api/arca', arcaRoutes(db, ctx));
   } catch (_) { /* opcional */ }
 
   app.use(errorHandler);

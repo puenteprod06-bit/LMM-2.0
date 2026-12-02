@@ -13,7 +13,9 @@
     "minify:css": "node build/minify-css.js",
     "minify:js": "node build/minify-js.js",
     "minify": "npm run minify:css && npm run minify:js",
-    "dist": "npm run rebuild && npm run minify && electron-builder --win --x64",
+    "check:release-env": "node scripts/check-release-env.js",
+    "dist": "npm run check:release-env && electron-builder --win --x64",
+    "dist:dir": "npm run check:release-env && electron-builder --win --x64 --dir",
     "test": "node scripts/run-tests.js --testPathPattern=tests/ --forceExit",
     "validate:v8-sql": "node scripts/validate-v8-sql.js",
     "validate:v8-migration": "node scripts/run-tests.js tests/v8-migration.test.js --forceExit",
@@ -25,7 +27,7 @@
     "build:v8-input": "node scripts/build-v8-migration-input.js",
     "test:watch": "node scripts/run-tests.js --testPathPattern=tests/ --watch",
     "test:coverage": "node scripts/run-tests.js --testPathPattern=tests/ --coverage --forceExit",
-    "release": "npm run rebuild && npm run minify && electron-builder --win --x64 --publish always",
+    "release": "npm run check:release-env && electron-builder --win --x64 --publish always",
     "backup:zip": "node scripts/make-backup-zip.js"
   },
   "build": {
@@ -50,6 +52,7 @@
       "preload.js",
       "server.js",
       "db.js",
+      "data-paths.js",
       "auth.js",
       "sync-engine.js",
       "seeds/**/*",
@@ -97,6 +100,7 @@
     }
   },
   "dependencies": {
+    "@ramiidv/arca-facturacion": "^7.1.0",
     "@supabase/supabase-js": "^2.45.4",
     "bcrypt": "^6.0.0",
     "better-sqlite3": "^11.7.0",
@@ -108,6 +112,7 @@
     "escpos-usb": "^3.0.0-alpha.4",
     "express": "^4.22.1",
     "express-rate-limit": "^8.5.1",
+    "qr-image": "^3.2.0",
     "socket.io": "^4.8.3",
     "winston": "^3.19.0",
     "winston-daily-rotate-file": "^5.0.0",
@@ -127,12 +132,21 @@
     "supertest": "^7.0.0",
     "terser": "^5.36.0"
   },
+  "overrides": {
+    "get-pixels": {
+      "request": "npm:@cypress/request@^4.0.1"
+    },
+    "engine.io": "6.6.12"
+  },
   "jest": {
     "testEnvironment": "node",
     "testMatch": [
       "**/tests/**/*.test.js"
     ],
     "testTimeout": 15000,
+    "modulePathIgnorePatterns": [
+      "<rootDir>/dist/"
+    ],
     "coveragePathIgnorePatterns": [
       "/node_modules/",
       "/tests/",

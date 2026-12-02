@@ -4,20 +4,15 @@
 // ============================================================
 
 const Database = require('better-sqlite3');
-const path = require('path');
 const fs = require('fs');
 const logger = require('./logger');
+const { getDbDir, getDbPath } = require('./data-paths');
 
 logger.info('🔧 [DB] Cargando adaptador de base de datos...');
 
 // Ruta de la base de datos
-const appDataPath = process.env.APPDATA 
-  || (process.platform === 'darwin'
-      ? path.join(process.env.HOME, 'Library', 'Preferences')
-      : path.join(process.env.HOME, '.local', 'share'));
-
-const dbDir = path.join(appDataPath, 'la-mente-maestra');
-const dbPath = path.join(dbDir, 'database.sqlite');
+const dbDir = getDbDir();
+const dbPath = getDbPath();
 
 if (!fs.existsSync(dbDir)) {
   fs.mkdirSync(dbDir, { recursive: true });
@@ -655,11 +650,48 @@ try {
     );
 
     CREATE UNIQUE INDEX IF NOT EXISTS idx_stock_movements_uuid ON stock_movements(uuid);
+
+    CREATE TABLE IF NOT EXISTS fiscal_invoices (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      order_id INTEGER NOT NULL,
+      cbte_tipo INTEGER NOT NULL,
+      pto_vta INTEGER NOT NULL,
+      cbte_nro INTEGER,
+      doc_tipo INTEGER DEFAULT 99,
+      doc_nro TEXT DEFAULT '0',
+      concepto INTEGER DEFAULT 1,
+      moneda TEXT DEFAULT 'PES',
+      cotizacion REAL DEFAULT 1,
+      total REAL NOT NULL DEFAULT 0,
+      neto REAL DEFAULT 0,
+      iva REAL DEFAULT 0,
+      cae TEXT,
+      cae_vto TEXT,
+      resultado TEXT,
+      estado TEXT NOT NULL DEFAULT 'pending',
+      error_code TEXT,
+      error_message TEXT,
+      request_json TEXT,
+      response_json TEXT,
+      qr_url TEXT,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      issued_at INTEGER,
+      issued_by_name TEXT,
+      issued_by_role TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_fiscal_invoices_order_id ON fiscal_invoices(order_id);
+    CREATE INDEX IF NOT EXISTS idx_fiscal_invoices_estado ON fiscal_invoices(estado);
+    CREATE INDEX IF NOT EXISTS idx_fiscal_invoices_cbte ON fiscal_invoices(pto_vta, cbte_tipo, cbte_nro);
   `);
   logger.info('✅ [DB] Tablas de configuración extendida creadas');
 } catch(e) {
   logger.warn('⚠️ [DB] Tablas de config extendida (ya existen o error menor):', e.message);
 }
+
+addColumnIfMissing('fiscal_invoices', 'issued_by_name', 'TEXT');
+addColumnIfMissing('fiscal_invoices', 'issued_by_role', 'TEXT');
 
 // ============================================================
 //  IMPORTANTE: NO insertamos fila vacía en config
@@ -1176,6 +1208,8 @@ function applyRemoteChange(fn) {
 
 module.exports = {
   db,
+  dbPath,
+  dbDir,
   saveLocalSession,
   getLocalSession,
   clearLocalSession,

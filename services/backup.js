@@ -1,87 +1,57 @@
 'use strict';
 
-const path = require('path');
 const logger = require('../logger');
-const fs   = require('fs');
+const { resolveBackupDir, listSnapshots, createSnapshot } = require('./db-backup');
 
 // ============================================================
 //  SERVICIO DE BACKUP AUTOMÁTICO
-//  Ejecuta una copia de la DB cada 24hs mientras el proceso
-//  esté activo. Mantiene un máximo de 7 backups rotando los
-//  más antiguos.
+//  Ejecuta una copia consistente de la DB cada 24hs mientras el
+//  proceso esté activo. Mantiene un máximo de 14 copias
+//  automáticas rotando las más antiguas.
 // ============================================================
 
-async function runAutoBackupLogic() {
+const AUTO_PREFIX = 'backup';
+const AUTO_KEEP = 14;
+
+async function runAutoBackupLogic(native, opts = {}) {
+  const dbPath = opts.dbPath;
+  const backupDir = opts.backupDir || (dbPath ? resolveBackupDir(dbPath) : null);
+  if (!native || !backupDir) {
+    logger.warn('📦 [Backup] Sin base de datos o ruta configurada; se omite el respaldo.');
+    return { skipped: true };
+  }
+
   logger.info('📦 [Backup] Verificando necesidad de respaldo...');
-
-  const appDataPath = process.env.APPDATA
-    || (process.platform === 'darwin'
-      ? path.join(process.env.HOME, 'Library', 'Preferences')
-      : path.join(process.env.HOME, '.local', 'share'));
-
-  const dbDir     = path.join(appDataPath, 'la-mente-maestra');
-  const dbPath    = path.join(dbDir, 'database.sqlite');
-  const backupDir = path.join(dbDir, 'backups');
-
   try {
-    if (!fs.existsSync(backupDir)) {
-      fs.mkdirSync(backupDir, { recursive: true });
-    }
-
-    const files = fs.readdirSync(backupDir)
-      .filter(f => f.startsWith('backup-') && f.endsWith('.sqlite'))
-      .map(f => ({
-        name: f,
-        path: path.join(backupDir, f),
-        time: fs.statSync(path.join(backupDir, f)).mtime.getTime()
-      }))
-      .sort((a, b) => b.time - a.time);
-
-    const now      = Date.now();
+    const files = listSnapshots(backupDir)
+      .filter((entry) => entry.file.startsWith(`${AUTO_PREFIX}-`));
+    const now = Date.now();
     const oneDayMs = 24 * 60 * 60 * 1000;
 
-    if (files.length === 0 || (now - files[0].time) > oneDayMs) {
-      const timestamp    = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-      const newBackupPath = path.join(backupDir, `backup-${timestamp}.sqlite`);
-
-      fs.copyFile(dbPath, newBackupPath, (err) => {
-        if (err) {
-          logger.error('❌ [Backup] Error al crear copia:', err.message);
-          return;
-        }
-        logger.info('✅ [Backup] Nuevo respaldo creado:', path.basename(newBackupPath));
-
-        // Rotación: conservar solo los últimos 7
-        const updated = fs.readdirSync(backupDir)
-          .filter(f => f.startsWith('backup-'))
-          .map(f => ({
-            name: f,
-            path: path.join(backupDir, f),
-            time: fs.statSync(path.join(backupDir, f)).mtime.getTime()
-          }))
-          .sort((a, b) => b.time - a.time);
-
-        if (updated.length > 7) {
-          updated.slice(7).forEach(file => {
-            fs.unlinkSync(file.path);
-            logger.info('🗑️ [Backup] Limpieza: Eliminado respaldo antiguo:', file.name);
-          });
-        }
+    if (files.length === 0 || (now - files[0].createdAt) > oneDayMs) {
+      const snapshot = await createSnapshot(native, {
+        backupDir,
+        prefix: AUTO_PREFIX,
+        keep: AUTO_KEEP,
       });
-    } else {
-      logger.info('⌛ [Backup] Respaldo reciente detectado. No es necesario crear uno nuevo.');
+      logger.info('✅ [Backup] Nuevo respaldo creado:', snapshot.file);
+      return snapshot;
     }
+
+    logger.info('⌛ [Backup] Respaldo reciente detectado. No es necesario crear uno nuevo.');
+    return { skipped: true, latest: files[0].file };
   } catch (err) {
     logger.error('⚠️ [Backup] Error en el gestor de backups:', err.message);
+    return { error: err.message };
   }
 }
 
 // ── Triggers de ejecución ─────────────────────────────────────
 // A. Al arrancar (con delay de 5s para que el server esté estable)
 // B. Cada 24 horas exactas mientras esté encendido
-function startAutoBackup() {
-  setTimeout(runAutoBackupLogic, 5000);
-  setInterval(runAutoBackupLogic, 24 * 60 * 60 * 1000);
+function startAutoBackup(native, opts = {}) {
+  setTimeout(() => { runAutoBackupLogic(native, opts); }, 5000);
+  setInterval(() => { runAutoBackupLogic(native, opts); }, 24 * 60 * 60 * 1000);
 }
 
-module.exports = { runAutoBackupLogic, startAutoBackup };
+module.exports = { runAutoBackupLogic, startAutoBackup, AUTO_PREFIX };
