@@ -116,7 +116,7 @@
     "socket.io": "^4.8.3",
     "winston": "^3.19.0",
     "winston-daily-rotate-file": "^5.0.0",
-    "ws": "^8.21.0"
+    "ws": "^8.23.0"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.0",
@@ -136,7 +136,8 @@
     "get-pixels": {
       "request": "npm:@cypress/request@^4.0.1"
     },
-    "engine.io": "6.6.12"
+    "engine.io": "6.6.12",
+    "ws": "$ws"
   },
   "jest": {
     "testEnvironment": "node",
