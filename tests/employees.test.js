@@ -77,10 +77,10 @@ describe('GET /api/employees', () => {
     expect(res.body).toHaveLength(2);
   });
 
-  test('ruta accesible sin sesión (pública para la pantalla de login)', async () => {
+  test('sin sesión devuelve 401 (la lista del personal no es pública)', async () => {
     const { app } = buildTestApp({ withOwnerSession: false });
     const res = await request(app).get('/api/employees');
-    expect(res.status).toBe(200); // requireOwner solo aplica en /save y /delete
+    expect(res.status).toBe(401);
   });
 
 });

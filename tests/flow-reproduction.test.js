@@ -44,7 +44,7 @@ function postSaveTable(app) {
 }
 
 describe('Flujo de reproduccion del 403 en mesas', () => {
-  test('secuencia completa: owner=200, empleado=403, owner=200', async () => {
+  test('secuencia completa: el dueño edita, el empleado solo cambia el estado', async () => {
     const { app, db } = buildTestApp({ withOwnerSession: false });
 
     // A. Cerrar sesion (ya sin sesion por withOwnerSession=false)
@@ -60,12 +60,13 @@ describe('Flujo de reproduccion del 403 en mesas', () => {
     expect(res.body.success).toBe(true);
     console.log('[B] Login propietario -> POST /api/tables/save:', res.status);
 
-    // C. Iniciar sesion como empleado (SOBREESCRIBE la sesion del propietario)
-    saveSession(db, { role: 'admin', isClient: true, email: 'empleado@test.com', name: 'Empleado', restaurant: 'Restó' });
-    res = await postSaveTable(app);
-    expect(res.status).toBe(403);
-    expect(res.body.code).toBe('FORBIDDEN');
-    console.log('[C] Login empleado   -> POST /api/tables/save:', res.status, res.body.code);
+    // C. Un empleado puede cambiar el estado de la mesa, pero no la mesa en sí.
+    saveSession(db, { role: 'waiter', isClient: true, email: 'empleado@test.com', name: 'Empleado', restaurant: 'Restó' });
+    res = await request(app).post('/api/tables/save')
+      .send({ id: 99, numero: 7, capacity: 50, zona: 'Otra', status: 'occupied', guests: 3 });
+    expect(res.status).toBe(200);
+    expect(db._native.prepare('SELECT numero, capacity, zona, status, guests FROM tables WHERE id = 99').get())
+      .toEqual({ numero: 99, capacity: 4, zona: 'Salon', status: 'occupied', guests: 3 });
 
     // D. Volver a iniciar como propietario (SOBREESCRIBE la sesion del empleado)
     saveSession(db, { role: 'owner', isClient: false, email: 'dueno@test.com', name: 'Dueno', restaurant: 'Restó' });
