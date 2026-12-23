@@ -124,7 +124,7 @@ function _cfgSwitch(tab) {
     case 'finanzas':  el.innerHTML = _tabFinanzas();  break;
     case 'seguridad': el.innerHTML = _tabSeguridad(); setTimeout(_loadSecConfig,    0); break;
     case 'ventas':    el.innerHTML = _tabVentas();    setTimeout(_loadVentasConfig, 0); break;
-    case 'ticket':    el.innerHTML = _tabTicket();    setTimeout(() => { loadPrinterConfig(); _loadTicketConfig(); }, 0); break;
+    case 'ticket':    el.innerHTML = _tabTicket();    setTimeout(_loadTicketConfig, 0); break;
     case 'operacion': el.innerHTML = _tabOperacion(); setTimeout(_loadOperConfig,   0); break;
     case 'integraciones': el.innerHTML = _tabIntegraciones(); setTimeout(loadMpConfig, 100); setTimeout(_loadSyncStatus, 100); setTimeout(loadArcaConfig, 100); break;
     case 'datos':     el.innerHTML = _tabDatos(); setTimeout(loadSqliteBackups, 0); break;
@@ -311,6 +311,14 @@ function _tabFinanzas() {
 function _tabSeguridad() {
   return `
     ${_cfgTabHd('lock','Seguridad','PIN de supervisor y permisos por rol para controlar acceso a funciones críticas.')}
+    ${_cfgCard('key','Contraseña del dueño',`
+      <div class="form-group"><label for="own-pass-now">Contraseña actual</label><input type="password" id="own-pass-now" autocomplete="current-password"></div>
+      <div class="form-group"><label for="own-pass-new">Contraseña nueva</label><input type="password" id="own-pass-new" placeholder="Mínimo 6 caracteres" autocomplete="new-password"></div>
+      <button class="btn btn-primary btn-block" onclick="changeOwnerPassword()">Cambiar contraseña</button>
+      <p style="font-size:.78rem;color:var(--text3);margin:14px 0 8px">El código de recuperación sirve para entrar si la olvidás. Al crear uno nuevo, el anterior deja de funcionar.</p>
+      <button class="btn btn-secondary btn-block" onclick="newRecoveryCode()">Crear código de recuperación</button>
+      <div id="own-code" style="margin-top:12px"></div>
+    `)}
     ${_cfgCard('pin','PIN de Supervisor',`
       <p style="font-size:.78rem;color:var(--text3);margin-bottom:14px">El PIN de supervisor autoriza acciones sensibles: descuentos altos, cancelaciones y cierre de caja.</p>
       <div id="sec-pin-body"><div style="text-align:center;padding:20px;color:var(--text3)">Cargando...</div></div>
@@ -322,6 +330,26 @@ function _tabSeguridad() {
       <p style="font-size:.78rem;color:var(--text3);margin-bottom:14px">Definí qué acciones puede realizar cada rol. Los propietarios siempre tienen acceso total.</p>
       <div id="sec-perms-body"><div style="text-align:center;padding:20px;color:var(--text3)">Cargando...</div></div>
     `)}`;
+}
+
+async function changeOwnerPassword() {
+  const current = document.getElementById('own-pass-now');
+  const next = document.getElementById('own-pass-new');
+  if (next.value.trim().length < 6) return toast('La contraseña nueva tiene que tener al menos 6 caracteres', 'warning');
+  const { ok, data } = await postJson('/api/auth/change-password', { currentPassword: current.value, newPassword: next.value });
+  if (!ok) return toast(data.message || 'No se pudo cambiar', 'error');
+  current.value = next.value = '';
+  toast('Contraseña cambiada', 'success');
+}
+
+async function newRecoveryCode() {
+  const current = document.getElementById('own-pass-now');
+  if (!current.value) return toast('Escribí tu contraseña actual para crear el código', 'warning');
+  const { ok, data } = await postJson('/api/auth/recovery-code', { password: encodeSecret(current.value) });
+  if (!ok) return toast(data.message || 'No se pudo crear el código', 'error');
+  current.value = '';
+  document.getElementById('own-code').innerHTML = `<div class="entry-code">${escapeHtml(data.recoveryCode)}</div>
+    <p style="font-size:.8rem;margin-top:8px">Anotalo en un papel. No se vuelve a mostrar.</p>`;
 }
 
 async function _loadSecConfig() {
@@ -714,14 +742,10 @@ function _tabTicket() {
     ${_cfgCard('print_connect','Auto-imprimir',`
       <div id="ticket-autoprint-body"><div style="text-align:center;padding:16px;color:var(--text3)">Cargando...</div></div>
     `)}
-    ${_cfgCard('print','Configuración de Impresoras',`
-      <p style="font-size:.8rem;color:var(--text3);margin-bottom:14px">Configurá cada impresora física (USB o Red TCP/IP) según su ubicación.</p>
-      <div id="printer-areas-container"><div style="text-align:center;padding:20px;color:var(--text3)">Cargando...</div></div>
-      <button class="btn btn-primary btn-block" style="margin-top:14px" onclick="savePrinterConfig()">
-        <span class="material-symbols-rounded">save</span> Guardar Configuración de Impresoras
-      </button>
-      <button class="btn btn-secondary btn-block" style="margin-top:8px" onclick="testPrinterArea()">
-        <span class="material-symbols-rounded">receipt_long</span> Imprimir Ticket de Prueba
+    ${_cfgCard('print','Cocina, bar e impresoras',`
+      <p style="font-size:.8rem;color:var(--text3);margin-bottom:14px">Conectá las pantallas y elegí una impresora distinta para cada área.</p>
+      <button class="btn btn-primary btn-block" onclick="openComandasPanel()">
+        <span class="material-symbols-rounded">cast</span> Conectar pantallas e impresoras
       </button>
     `)}`;
 }
@@ -1319,161 +1343,6 @@ function _tabDatos() {
 
 // ============================================================
 //  CONFIGURACIÓN DE IMPRESORAS (sin cambios respecto a v2)
-// ============================================================
-async function loadPrinterConfig() {
-  const container = document.getElementById('printer-areas-container');
-  if (!container) return;
-  container.innerHTML = '<div style="text-align:center;padding:20px;color:var(--text3)">Buscando impresoras...</div>';
-  try {
-    const [configRes, usbRes] = await Promise.all([
-      fetch('/api/printer/config'),
-      fetch('/api/printer/usb-devices')
-    ]);
-    const { config }  = await configRes.json();
-    const usbData     = await usbRes.json();
-    const usbDevices  = usbData.devices || [];
-    const usbDetected = usbDevices.length > 0;
-    const usbBanner = usbDetected
-      ? `<div style="display:flex;align-items:center;gap:8px;padding:10px 14px;background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.25);border-radius:10px;margin-bottom:14px">
-           <span class="material-symbols-rounded" style="color:var(--green);font-size:1.1rem">usb</span>
-           <span style="color:var(--green);font-size:.75rem;font-weight:700">${usbDevices.length} impresora(s) USB detectada(s): ${usbDevices.map(d=>`${d.vendorId}:${d.productId}`).join(', ')}</span>
-         </div>`
-      : `<div style="display:flex;align-items:center;gap:8px;padding:10px 14px;background:var(--bg3);border:1px solid var(--bg4);border-radius:10px;margin-bottom:14px">
-           <span class="material-symbols-rounded" style="color:var(--text3);font-size:1.1rem">usb_off</span>
-           <span style="color:var(--text3);font-size:.75rem">Sin impresoras USB detectadas — enchufá la impresora y recargá esta sección</span>
-         </div>`;
-    const areas = [
-      { key:'cocina', label:'🍳 Cocina', desc:'Comandas de comida para la cocina' },
-      { key:'bar',    label:'🍹 Bar',    desc:'Comandas de bebidas para el bar'  },
-      { key:'caja',   label:'💰 Caja',   desc:'Tickets de cobro para el cliente' }
-    ];
-    container.innerHTML = usbBanner + areas.map(a => _buildPrinterAreaHTML(a, config[a.key]||{}, usbDetected)).join('');
-  } catch(e) {
-    container.innerHTML = `<div style="padding:14px;background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.25);border-radius:10px;color:var(--red);font-size:.8rem">
-      <strong>Error al cargar la configuración:</strong> ${e.message}
-      <br><button class="btn btn-secondary btn-sm" style="margin-top:8px" onclick="loadPrinterConfig()">Reintentar</button>
-    </div>`;
-  }
-}
-
-function _buildPrinterAreaHTML(area, cfg, usbDetected) {
-  const enabled = !!cfg.enabled;
-  const type    = cfg.type || 'usb';
-  const ip      = cfg.ip   || '';
-  const port    = cfg.port || 9100;
-  return `
-    <div style="border:1px solid var(--bg4);border-radius:12px;padding:14px;margin-bottom:10px;background:var(--bg2)">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
-        <span style="font-weight:700;font-size:.95rem">${area.label}</span>
-        <label style="display:flex;align-items:center;gap:7px;cursor:pointer">
-          <span style="font-size:.72rem;color:var(--text3)">Activar</span>
-          <input type="checkbox" id="prt-enabled-${area.key}" ${enabled?'checked':''}
-            style="width:18px;height:18px;accent-color:var(--accent)"
-            onchange="_prtToggle('${area.key}',this.checked)">
-        </label>
-      </div>
-      <p style="font-size:.72rem;color:var(--text3);margin-bottom:10px">${area.desc}</p>
-      <div id="prt-fields-${area.key}" style="display:${enabled?'block':'none'}">
-        <div style="margin-bottom:10px">
-          <label style="font-size:.72rem;font-weight:700;color:var(--text3);display:block;margin-bottom:4px">Tipo de conexión</label>
-          <select id="prt-type-${area.key}"
-            style="width:100%;padding:8px 10px;border-radius:8px;background:var(--bg3);border:1px solid var(--bg4);color:var(--text);font-size:.85rem"
-            onchange="_prtTypeChange('${area.key}',this.value)">
-            <option value="usb"     ${type==='usb'    ?'selected':''}>🔌 USB (directo)</option>
-            <option value="network" ${type==='network'?'selected':''}>🌐 Red TCP/IP</option>
-          </select>
-        </div>
-        <div id="prt-usb-${area.key}" style="display:${type==='usb'?'block':'none'};font-size:.75rem;padding:8px 10px;background:var(--bg3);border-radius:8px;color:var(--text3)">
-          ${usbDetected
-            ? '<span style="color:var(--green)">● Impresora USB detectada.</span> La primera encontrada se usa automáticamente.'
-            : '<span style="color:orange">⚠ Sin USB detectado.</span> Enchufá la impresora, guardá la config y volvé a abrir este panel.'}
-        </div>
-        <div id="prt-net-${area.key}" style="display:${type==='network'?'block':'none'}">
-          <div style="display:grid;grid-template-columns:1fr 90px;gap:8px;margin-top:2px">
-            <div>
-              <label style="font-size:.72rem;color:var(--text3);display:block;margin-bottom:3px">Dirección IP</label>
-              <input id="prt-ip-${area.key}" type="text" value="${esc(ip)}" placeholder="192.168.1.100"
-                style="width:100%;padding:7px 10px;border-radius:8px;background:var(--bg3);border:1px solid var(--bg4);color:var(--text);font-size:.85rem">
-            </div>
-            <div>
-              <label style="font-size:.72rem;color:var(--text3);display:block;margin-bottom:3px">Puerto</label>
-              <input id="prt-port-${area.key}" type="number" value="${port}"
-                style="width:100%;padding:7px 10px;border-radius:8px;background:var(--bg3);border:1px solid var(--bg4);color:var(--text);font-size:.85rem">
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>`;
-}
-
-function _prtToggle(area, enabled) {
-  const el = document.getElementById(`prt-fields-${area}`);
-  if (el) el.style.display = enabled ? 'block' : 'none';
-}
-function _prtTypeChange(area, type) {
-  document.getElementById(`prt-usb-${area}`).style.display = type==='usb'     ? 'block' : 'none';
-  document.getElementById(`prt-net-${area}`).style.display = type==='network' ? 'block' : 'none';
-}
-
-async function savePrinterConfig() {
-  const areas  = ['cocina','bar','caja'];
-  const config = {};
-  for (const a of areas) {
-    const enabledEl = document.getElementById(`prt-enabled-${a}`);
-    if (!enabledEl) continue;
-    config[a] = {
-      enabled:  enabledEl.checked,
-      type:     document.getElementById(`prt-type-${a}`)?.value  || 'usb',
-      ip:       document.getElementById(`prt-ip-${a}`)?.value    || '',
-      port:     parseInt(document.getElementById(`prt-port-${a}`)?.value || '9100', 10),
-      encoding: 'CP858'
-    };
-  }
-  try {
-    const res  = await fetch('/api/printer-config', {
-      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ config })
-    });
-    const data = await res.json();
-    if (!data.success) throw new Error(data.error || 'Error desconocido');
-    toast('Configuración de impresoras guardada ✓','success');
-  } catch(e) { toast('Error guardando config: '+e.message,'error'); }
-}
-
-async function testPrinterArea() {
-  const areas = ['cocina','bar','caja'];
-  let area    = 'cocina';
-  for (const a of areas) {
-    const el = document.getElementById(`prt-enabled-${a}`);
-    if (el && el.checked) { area = a; break; }
-  }
-  toast(`Enviando ticket de prueba (${area})…`,'success');
-  try {
-    const res  = await fetch('/api/printer/test', {
-      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ area })
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    const result = (data.results||[]).find(r => r.area === area);
-    if (!result) throw new Error('Sin respuesta del servidor');
-    if (result.method === 'usb' || result.method === 'network') {
-      toast(`✓ Ticket impreso (${result.method})`,'success');
-    } else if (result.method === 'fallback-web' && result.html) {
-      if (window.POSPrinter?.printViaIframe) {
-        await POSPrinter.printViaIframe(result.html, `test-${area}`);
-        toast('Ticket de prueba impreso (modo navegador)','success');
-      } else {
-        const win = window.open('','_blank','width=400,height=600');
-        if (win) { win.document.write(result.html); win.print(); win.close(); }
-        toast('Ticket abierto en ventana de impresión','success');
-      }
-    } else if (result.method === 'skipped') {
-      toast('Activá al menos un área y guardá la configuración primero','warning');
-    } else {
-      throw new Error(result.error || 'Resultado inesperado');
-    }
-  } catch(e) { toast('Error en ticket de prueba: '+e.message,'error'); }
-}
-
 // ── saveConfigServer ──────────────────────────────────────────
 async function saveConfigServer() {
   try {

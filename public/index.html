@@ -4,10 +4,7 @@
 <meta charset="UTF-8">
 <title>La Mente Maestra — Gestión Gastronómica Pro</title>
 <link rel="stylesheet" href="styles.css">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" />
+<link rel="stylesheet" href="vendor/fonts.css">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -38,32 +35,6 @@
     <button type="button" title="Maximizar / Restaurar" onclick="winToggleMaximize()"><span class="material-symbols-rounded">crop_square</span></button>
     <button type="button" class="close" title="Cerrar" onclick="winClose()"><span class="material-symbols-rounded">close</span></button>
   </div>
-</div>
-
-
-<!-- Pantalla de bloqueo de licencia ACTUALIZADA -->
-<div id="license-wall">
-    <div class="license-card">
-        <img id="login-logo-img" src="logo.png" alt="Logo">
-        
-        <!-- Importante: Estos IDs deben existir -->
-        <h1 id="license-msg">Verificando...</h1>
-        <p id="license-sub">Por favor espera.</p>
-        
-        <div id="license-contact">
-            <button class="btn btn-primary btn-license-retry" onclick="location.reload()">
-                <span class="material-symbols-rounded">refresh</span> REINTENTAR CONEXIÓN
-            </button>
-            
-            <button class="btn btn-license-back" onclick="regresarALoginDesdeBloqueo()">
-                <span class="material-symbols-rounded">logout</span> VOLVER AL LOGIN
-            </button>
-
-            <a href="mailto:Consultas@puenteprod.com" class="btn-license-contact">
-                <span class="material-symbols-rounded">mail</span> CONTACTAR SOPORTE
-            </a>
-        </div>
-    </div>
 </div>
 
 
@@ -99,72 +70,86 @@
     <!-- FORMULARIO PROPIETARIO -->
     <div id="owner-form" class="form-container">
       <div id="owner-login-form">
+        <p class="entry-place" id="login-place"></p>
         <div class="form-group">
-          <label>Email o Usuario</label>
-          <div class="input-with-icon"><span class="material-symbols-rounded">mail</span><input type="email" id="login-email" placeholder="nombre@ejemplo.com"></div>
-        </div>
-        <div class="form-group">
-          <label>Contraseña</label>
+          <label for="login-pass">Contraseña del dueño</label>
           <div class="input-with-icon">
             <span class="material-symbols-rounded">lock</span>
-            <input type="password" id="login-pass" placeholder="••••••••">
-            <span class="material-symbols-rounded password-toggle"
-                  onclick="togglePasswordVisibility('login-pass', this)">
-                visibility
-            </span>
-          </div>
-          <div class="login-extra-options">
-            <label class="remember-box">
-              <input type="checkbox" id="remember-me">
-              <span>Recordarme</span>
-            </label>
+            <input type="password" id="login-pass" placeholder="••••••••" autocomplete="current-password">
+            <span class="material-symbols-rounded password-toggle" onclick="togglePasswordVisibility('login-pass', this)">visibility</span>
           </div>
         </div>
         <div class="error-msg" id="login-error"></div>
-        <button class="btn btn-primary btn-block" onclick="doOwnerLogin()">Iniciar sesión</button>
-        <div style="text-align:center;margin-top:14px;font-size:.82rem;color:var(--text2);">
-          ¿Primera vez?
-          <a href="#" onclick="event.preventDefault();showOwnerRegister();" style="color:var(--accent);font-weight:700;text-decoration:none;">Crear cuenta</a>
-        </div>
+        <button class="btn btn-primary btn-block" onclick="doOwnerLogin()">Entrar</button>
+        <button type="button" class="entry-link" id="login-forgot" onclick="showEntryStep('owner-recovery-form')">Olvidé mi contraseña</button>
       </div>
 
-      <div id="owner-register-form" style="display:none">
+      <!-- Primera vez en esta PC -->
+      <div id="owner-setup-form" style="display:none">
+        <p class="entry-lead">Elegí una contraseña y empezá a usarla. No necesitás cuenta ni internet.</p>
         <div class="form-group">
           <label>Nombre del local</label>
-          <div class="input-with-icon"><span class="material-symbols-rounded">storefront</span><input type="text" id="reg-restaurant" placeholder="Mi restaurante"></div>
+          <div class="input-with-icon"><span class="material-symbols-rounded">storefront</span><input type="text" id="setup-restaurant" placeholder="Mi restaurante" maxlength="100"></div>
         </div>
         <div class="form-group">
-          <label>Tu nombre</label>
-          <div class="input-with-icon"><span class="material-symbols-rounded">person</span><input type="text" id="reg-name" placeholder="Nombre del propietario"></div>
-        </div>
-        <div class="form-group">
-          <label>Email</label>
-          <div class="input-with-icon"><span class="material-symbols-rounded">mail</span><input type="email" id="reg-email" placeholder="nombre@ejemplo.com"></div>
-        </div>
-        <div class="form-group">
-          <label>Contraseña</label>
+          <label for="setup-pass">Contraseña</label>
           <div class="input-with-icon">
             <span class="material-symbols-rounded">lock</span>
-            <input type="password" id="reg-pass" placeholder="Mínimo 6 caracteres">
-            <span class="material-symbols-rounded password-toggle"
-                  onclick="togglePasswordVisibility('reg-pass', this)">
-                visibility
-            </span>
+            <input type="password" id="setup-pass" placeholder="Mínimo 6 caracteres" autocomplete="new-password">
+            <span class="material-symbols-rounded password-toggle" onclick="togglePasswordVisibility('setup-pass', this)">visibility</span>
           </div>
         </div>
-        <div class="error-msg" id="reg-error"></div>
-        <button class="btn btn-primary btn-block" onclick="doRegister()">Crear cuenta</button>
-        <div style="text-align:center;margin-top:14px;font-size:.82rem;color:var(--text2);">
-          ¿Ya tenés cuenta?
-          <a href="#" onclick="event.preventDefault();showOwnerLogin();" style="color:var(--accent);font-weight:700;text-decoration:none;">Iniciar sesión</a>
+        <div class="form-group">
+          <label for="setup-pass2">Repetila</label>
+          <div class="input-with-icon">
+            <span class="material-symbols-rounded">lock</span>
+            <input type="password" id="setup-pass2" placeholder="La misma contraseña" autocomplete="new-password">
+            <span class="material-symbols-rounded password-toggle" onclick="togglePasswordVisibility('setup-pass2', this)">visibility</span>
+          </div>
+        </div>
+        <div class="error-msg" id="setup-error"></div>
+        <button class="btn btn-primary btn-block" id="setup-btn" onclick="doOwnerSetup()">Empezar</button>
+      </div>
+
+      <div id="owner-setup-remote" style="display:none">
+        <p class="entry-lead">Falta configurar el local. Hacelo en la PC donde instalaste el programa y después volvé acá.</p>
+        <button class="btn btn-primary btn-block" onclick="refreshEntry()">Ya está, continuar</button>
+      </div>
+
+      <div id="owner-recovery-form" style="display:none">
+        <p class="entry-lead">Escribí el código de recuperación que anotaste al crear la contraseña.</p>
+        <div class="form-group">
+          <label>Código de recuperación</label>
+          <div class="input-with-icon"><span class="material-symbols-rounded">key</span><input type="text" id="recovery-code" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false"></div>
+        </div>
+        <div class="form-group">
+          <label for="recovery-pass">Contraseña nueva</label>
+          <div class="input-with-icon">
+            <span class="material-symbols-rounded">lock</span>
+            <input type="password" id="recovery-pass" placeholder="Mínimo 6 caracteres" autocomplete="new-password">
+            <span class="material-symbols-rounded password-toggle" onclick="togglePasswordVisibility('recovery-pass', this)">visibility</span>
+          </div>
+        </div>
+        <div class="error-msg" id="recovery-error"></div>
+        <button class="btn btn-primary btn-block" onclick="doOwnerRecovery()">Cambiar contraseña</button>
+        <button type="button" class="entry-link" onclick="recoverByEmail()">Antes entraba con email: mandame un enlace</button>
+        <button type="button" class="entry-link" onclick="refreshEntry()">Volver</button>
+      </div>
+
+      <div id="owner-code-panel" style="display:none">
+        <p class="entry-lead"><strong>Anotá este código en un papel.</strong> Es la única forma de recuperar el acceso si olvidás la contraseña. No se vuelve a mostrar.</p>
+        <div class="entry-code" id="entry-code"></div>
+        <button class="btn btn-primary btn-block" id="entry-code-btn" onclick="finishEntryCode()">Ya lo anoté, empezar</button>
+        <div id="entry-help" class="entry-help">
+          <p>¿Querés que miremos tu local gratis? Es opcional.</p>
+          <button type="button" class="entry-link" onclick="askFreeDiagnosis()">Pedir diagnóstico por WhatsApp</button>
         </div>
       </div>
     </div>
 
     <!-- FORMULARIO STAFF / EMPLEADOS -->
     <div id="client-form" class="form-container" style="display:none">
-      <div class="form-group"><label>Local</label><input id="client-restaurant" placeholder="Nombre del local"></div>
-      <div class="form-group"><label>Usuario</label><input id="client-name" placeholder="Tu nombre de usuario"></div>
+      <div class="form-group"><label for="client-name">Tu nombre</label><input id="client-name" placeholder="Como te cargó el dueño" autocapitalize="words"></div>
 
       <!-- Input oculto — leído por doClientLogin() sin cambios -->
       <input type="hidden" id="client-pin">
@@ -202,7 +187,7 @@
     <div class="login-float-divider login-float-divider--footer"><span></span></div>
 
     <div class="login-float-footer">
-      <span id="login-app-version">v2.3.2</span>
+      <span id="login-app-version">v2.3.4</span>
     </div>
 
   </div>
@@ -210,7 +195,7 @@
 <script>
   (function(){
     var el = document.getElementById('login-app-version');
-    if (el) el.textContent = 'v' + (window.electronAPI?.appVersion || '2.3.2');
+    if (el) el.textContent = 'v' + (window.electronAPI?.appVersion || '2.3.4');
   })();
 </script>
 
@@ -298,7 +283,7 @@
     <div class="footer-signature">
       App creada por <b>PuenteProd</b>
     </div>
-    <div class="sidebar-version"><span id="sidebar-app-version">v2.3.2</span></div>
+    <div class="sidebar-version"><span id="sidebar-app-version">v2.3.4</span></div>
   </div>
 </aside>
 <div class="sidebar-overlay" onclick="toggleSidebar()"></div>
@@ -317,7 +302,7 @@
   <button class="topbar-btn" id="agents-topbar-btn" title="Agentes" onclick="goToAgents()">
     <span class="material-symbols-rounded">smart_toy</span>
   </button>
-  <button class="topbar-btn" title="Pantalla Cocina" onclick="openKitchenDisplay()">
+  <button class="topbar-btn" title="Cocina, bar e impresoras" onclick="openComandasPanel()">
     <span class="material-symbols-rounded">monitor</span>
   </button>
   
@@ -361,16 +346,10 @@
 </div>
 
 <div class="toast-container" id="toast-container"></div>
-<!-- Firebase App (el núcleo) -->
-<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
-<!-- Firebase Auth (para el login/registro) -->
-<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
-<!-- Firebase Database (para las licencias) -->
-<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-database-compat.js"></script>
 <script src="/socket.io/socket.io.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+<script src="vendor/chart.umd.min.js"></script>
+<script src="vendor/jspdf.umd.min.js"></script>
+<script src="vendor/jspdf.plugin.autotable.min.js"></script>
 
 
 
@@ -379,7 +358,9 @@
  
   <!-- ── Fase 2: Núcleo ───────────────────────────────────── -->
   <script src="pos-window-controls.js"></script> <!-- Controles de ventana (minimizar/maximizar/cerrar) -->
-  <script src="pos-auth.js"></script>    <!-- Firebase · login · licencia · roles -->
+  <script src="pos-auth.js"></script>    <!-- roles · permisos · arranque -->
+  <script src="pos-entry.js"></script>   <!-- primera vez · entrada · recuperación -->
+  <script src="pos-comandas.js"></script> <!-- cocina · bar · impresoras -->
   <script src="pos-dashboard.js"></script>   <!-- renderDashboard · updateDashboardChart -->
   <script src="pos-sidebar-fx.js"></script> <!-- indicador de selección deslizante -->
   <script src="pos-sync.js"></script>    <!-- Socket.IO · syncAndRender · startInstantSync -->
@@ -399,7 +380,6 @@
   <script src="pos-agents.js"></script>      <!-- renderAgents · runAgentUI -->
   <script src="pos-config.js"></script>      <!-- renderSettings · exportData · backups -->
   <script src="pos-shortcuts.js"></script>
-  <script src="pos-telemetry.js"></script>
   <script src="pos-onboarding.js"></script>
   <script defer src="pos-search.js"></script>
   <script src="pos-init.js"></script>        <!-- IIFE de reparación + arranque de la app -->
