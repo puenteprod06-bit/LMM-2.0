@@ -4,7 +4,9 @@ const { Router } = require('express');
 const logger = require('../logger');
 const crypto = require('crypto');
 const bcrypt = require('bcrypt');
+const rateLimit = require('express-rate-limit');
 const { _db } = require('../db');
+const { resolveSession } = require('../middleware/session');
 
 const asyncHandler = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
@@ -43,6 +45,10 @@ module.exports = function configRoutes(db, { requireSession, requireOwner, notif
   router.get('/', asyncHandler(async (req, res) => {
     db.get('SELECT * FROM config WHERE id = 1', (err, row) => {
       if (err) return res.status(500).json({ error: err.message });
+      // Sin sesión, solo lo que necesita la pantalla de entrada.
+      if (row && !resolveSession(db, req)) {
+        return res.json({ restaurant_name: row.restaurant_name, currency: row.currency, logo: row.logo });
+      }
       if (row) {
         for (const key of Object.keys(row)) {
           if (SENSITIVE_KEYS.has(key)) delete row[key];
@@ -87,7 +93,7 @@ module.exports = function configRoutes(db, { requireSession, requireOwner, notif
   // ══════════════════════════════════════════════════════════════
 
   // GET /api/config/security
-  router.get('/security', asyncHandler(async (req, res) => {
+  router.get('/security', requireSession, asyncHandler(async (req, res) => {
     db.get('SELECT * FROM security_config WHERE id=1', (err, row) => {
       if (err) return res.status(500).json({ error: err.message });
       const r = row || {};
@@ -130,16 +136,26 @@ module.exports = function configRoutes(db, { requireSession, requireOwner, notif
   }));
 
   // POST /api/config/security/verify-pin
-  router.post('/security/verify-pin', requireSession, asyncHandler(async (req, res) => {
+  // Un PIN de 4 dígitos sin límite de intentos se adivina en minutos.
+  const pinLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000, max: 10, standardHeaders: true, legacyHeaders: false,
+    requestWasSuccessful: (_req, res) => res.locals.pinOk === true, skipSuccessfulRequests: true,
+    handler: (_req, res) => res.status(429).json({ valid: false, error: 'Demasiados intentos. Esperá 15 minutos.' }),
+  });
+  router.post('/security/verify-pin', requireSession, pinLimiter, asyncHandler(async (req, res) => {
     const { pin } = req.body;
     db.get('SELECT supervisor_pin FROM security_config WHERE id=1', (err, row) => {
       if (err) return res.status(500).json({ valid:false });
-      if (!row || !row.supervisor_pin) return res.json({ valid:true }); // sin PIN = acceso libre
+      if (!row || !row.supervisor_pin) { // sin PIN = acceso libre
+        res.locals.pinOk = true;
+        return res.json({ valid:true });
+      }
       const valid = pinMatches(pin, row.supervisor_pin);
       // Migrar PIN legacy (sha256) a bcrypt al primer acceso correcto
       if (valid && !row.supervisor_pin.startsWith('$2')) {
         db.run('UPDATE security_config SET supervisor_pin=? WHERE id=1', [hashPin(pin)], () => {});
       }
+      res.locals.pinOk = valid;
       res.json({ valid });
     });
   }));
@@ -172,7 +188,7 @@ module.exports = function configRoutes(db, { requireSession, requireOwner, notif
   // ══════════════════════════════════════════════════════════════
 
   // GET /api/config/discounts
-  router.get('/discounts', asyncHandler(async (req, res) => {
+  router.get('/discounts', requireSession, asyncHandler(async (req, res) => {
     db.all('SELECT * FROM predefined_discounts WHERE active=1 ORDER BY id', (err, rows) => {
       if (err) return res.status(500).json({ error:err.message });
       res.json({ discounts: rows || [] });
@@ -206,7 +222,7 @@ module.exports = function configRoutes(db, { requireSession, requireOwner, notif
   // ══════════════════════════════════════════════════════════════
 
   // GET /api/config/caja/current
-  router.get('/caja/current', asyncHandler(async (req, res) => {
+  router.get('/caja/current', requireSession, asyncHandler(async (req, res) => {
     db.get("SELECT * FROM caja_sessions WHERE status='open' ORDER BY id DESC LIMIT 1", (err, row) => {
       if (err) return res.status(500).json({ error:err.message });
       res.json({ session: row || null });
@@ -250,7 +266,7 @@ module.exports = function configRoutes(db, { requireSession, requireOwner, notif
   // ══════════════════════════════════════════════════════════════
 
   // GET /api/config/ticket-format
-  router.get('/ticket-format', asyncHandler(async (req, res) => {
+  router.get('/ticket-format', requireSession, asyncHandler(async (req, res) => {
     db.get('SELECT * FROM ticket_config WHERE id=1', (err, row) => {
       if (err) return res.status(500).json({ error:err.message });
       res.json({
@@ -283,7 +299,7 @@ module.exports = function configRoutes(db, { requireSession, requireOwner, notif
   // ══════════════════════════════════════════════════════════════
 
   // GET /api/config/business-hours
-  router.get('/business-hours', asyncHandler(async (req, res) => {
+  router.get('/business-hours', requireSession, asyncHandler(async (req, res) => {
     db.get('SELECT hours FROM business_hours WHERE id=1', (err, row) => {
       if (err) return res.status(500).json({ error:err.message });
       res.json({ hours: row?.hours ? JSON.parse(row.hours) : {} });
@@ -304,7 +320,7 @@ module.exports = function configRoutes(db, { requireSession, requireOwner, notif
   // ══════════════════════════════════════════════════════════════
 
   // GET /api/config/stock-alerts
-  router.get('/stock-alerts', asyncHandler(async (req, res) => {
+  router.get('/stock-alerts', requireSession, asyncHandler(async (req, res) => {
     db.get('SELECT * FROM stock_alert_config WHERE id=1', (err, row) => {
       if (err) return res.status(500).json({ error:err.message });
       res.json({ alerts: { enabled: row?.enabled !== 0, threshold: row?.threshold ?? 5 } });
@@ -328,7 +344,7 @@ module.exports = function configRoutes(db, { requireSession, requireOwner, notif
   // ══════════════════════════════════════════════════════════════
 
   // GET /api/config/shifts
-  router.get('/shifts', asyncHandler(async (req, res) => {
+  router.get('/shifts', requireSession, asyncHandler(async (req, res) => {
     db.all('SELECT * FROM work_shifts WHERE active=1 ORDER BY start_time', (err, rows) => {
       if (err) return res.status(500).json({ error:err.message });
       res.json({ shifts: rows || [] });
@@ -363,7 +379,7 @@ module.exports = function configRoutes(db, { requireSession, requireOwner, notif
   // ══════════════════════════════════════════════════════════════
 
   // GET /api/config/sync-status
-  router.get('/sync-status', asyncHandler(async (req, res) => {
+  router.get('/sync-status', requireSession, asyncHandler(async (req, res) => {
     let status = { enabled: false, isOnline: false, pendingCount: 0 };
     try {
       status = require('../sync-engine').getSyncStatus();

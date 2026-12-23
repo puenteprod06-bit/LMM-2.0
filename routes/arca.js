@@ -11,6 +11,7 @@ const {
   getInvoiceStatus,
   getInvoiceById,
 } = require('../services/arca');
+const { guard } = require('../middleware/requireAuth');
 const { buildFiscalTicket } = require('../services/fiscal-ticket');
 
 function asyncHandler(fn) {
@@ -24,24 +25,7 @@ function canIssueArca(session) {
   return ['cashier', 'admin'].includes(String(session.role || ''));
 }
 
-function requireArcaIssuer(db) {
-  return function (req, res, next) {
-    try {
-      const session = db._native.prepare('SELECT * FROM local_session WHERE id = 1').get();
-      if (!session) {
-        return res.status(401).json({ success: false, error: 'Sesión requerida', code: 'NO_SESSION' });
-      }
-      if (!canIssueArca(session)) {
-        return res.status(403).json({ success: false, error: 'Se requieren permisos de facturación', code: 'FORBIDDEN' });
-      }
-      req.session = session;
-      next();
-    } catch (err) {
-      logger.error('[ARCA Auth] Error verificando permisos:', err.message);
-      res.status(500).json({ success: false, error: 'Error interno de autenticación' });
-    }
-  };
-}
+const requireArcaIssuer = (db) => guard(db, canIssueArca, 'Se requieren permisos de facturación');
 
 module.exports = function arcaRoutes(db, ctx) {
   const router = Router();

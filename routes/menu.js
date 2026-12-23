@@ -13,7 +13,7 @@ const asyncHandler = fn => (req, res, next) => Promise.resolve(fn(req, res, next
 //    subcatRouter     → app.use('/api/subcategories', subcatRouter)
 // ============================================================
 
-function menuRouter(db, { requireOwner, notifyChange, Validator }) {
+function menuRouter(db, { requireSession, requireOwner, notifyChange, Validator }) {
   const router = Router();
 
   // ── Helper: insertar ingredientes de un ítem ──────────────
@@ -39,7 +39,7 @@ function menuRouter(db, { requireOwner, notifyChange, Validator }) {
   }
 
   // GET /api/menu
-  router.get('/', asyncHandler(async (req, res) => {
+  router.get('/', requireSession, asyncHandler(async (req, res) => {
     db.all('SELECT * FROM menu_items WHERE deleted IS NULL OR deleted = 0 ORDER BY id', [], (err, menuItems) => {
       if (err) return res.status(500).json({ error: err.message });
       if (menuItems.length === 0) return res.json([]);
@@ -204,11 +204,11 @@ function menuRouter(db, { requireOwner, notifyChange, Validator }) {
 }
 
 // ── Categorías ─────────────────────────────────────────────
-function categoriesRouter(db, { requireOwner, notifyChange }) {
+function categoriesRouter(db, { requireSession, requireOwner, notifyChange }) {
   const router = Router();
 
   // GET /api/categories
-  router.get('/', asyncHandler(async (req, res) => {
+  router.get('/', requireSession, asyncHandler(async (req, res) => {
     db.all('SELECT * FROM categories', [], (err, rows) => {
       if (err) return res.status(500).json({ error: err.message });
       res.json(rows || []);
@@ -242,11 +242,11 @@ function categoriesRouter(db, { requireOwner, notifyChange }) {
 }
 
 // ── Subcategorías ──────────────────────────────────────────
-function subcategoriesRouter(db, { requireOwner, notifyChange }) {
+function subcategoriesRouter(db, { requireSession, requireOwner, notifyChange }) {
   const router = Router();
 
   // GET /api/subcategories
-  router.get('/', asyncHandler(async (req, res) => {
+  router.get('/', requireSession, asyncHandler(async (req, res) => {
     db.all('SELECT * FROM subcategories ORDER BY category_id, name ASC', [], (err, rows) => {
       if (err) return res.status(500).json([]);
       res.json(rows || []);
@@ -255,7 +255,7 @@ function subcategoriesRouter(db, { requireOwner, notifyChange }) {
 
   // GET /api/subcategories/by-category/:catId
   // IMPORTANT: must be registered BEFORE /:id to avoid shadowing
-  router.get('/by-category/:catId', asyncHandler(async (req, res) => {
+  router.get('/by-category/:catId', requireSession, asyncHandler(async (req, res) => {
     db.all('SELECT * FROM subcategories WHERE category_id = ? ORDER BY name ASC', [req.params.catId], (err, rows) => {
       if (err) return res.status(500).json([]);
       res.json(rows || []);

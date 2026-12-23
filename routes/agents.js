@@ -9,7 +9,7 @@ const { listAgents, isKnownAgent, runAgent: defaultRunAgent } = require('../serv
 const asyncHandler = fn => (req, res, next) =>
   Promise.resolve(fn(req, res, next)).catch(next);
 
-module.exports = function agentsRoutes(db, { requireOwner, runAgent = defaultRunAgent } = {}) {
+module.exports = function agentsRoutes(db, { requireOwner, runAgent = defaultRunAgent, dbPath } = {}) {
   const router = Router();
 
   router.get('/', requireOwner, (req, res) => {
@@ -22,7 +22,7 @@ module.exports = function agentsRoutes(db, { requireOwner, runAgent = defaultRun
       return res.status(404).json({ error: 'Agente no encontrado', code: 'UNKNOWN_AGENT' });
     }
 
-    const result = await runAgent(name);
+    const result = await runAgent(name, { dbPath, comision: req.query.comision });
     res.json(result);
   }));
 

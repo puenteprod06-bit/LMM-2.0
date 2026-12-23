@@ -10,11 +10,11 @@ const asyncHandler = fn => (req, res, next) => Promise.resolve(fn(req, res, next
 // ============================================================
 //  RUTAS DE EMPLEADOS  —  /api/employees/*
 // ============================================================
-module.exports = function employeesRoutes(db, { requireOwner, notifyChange, Validator }) {
+module.exports = function employeesRoutes(db, { requireSession, requireOwner, notifyChange, Validator }) {
   const router = Router();
 
   // GET /api/employees — nunca exponemos el hash del PIN
-  router.get('/', asyncHandler(async (req, res) => {
+  router.get('/', requireSession, asyncHandler(async (req, res) => {
     db.all('SELECT id, name, role, phone, active FROM employees WHERE deleted IS NULL OR deleted = 0', [], (err, rows) => {
       if (err) return res.status(500).json({ error: err.message });
       res.json(rows);
