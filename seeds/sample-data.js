@@ -62,12 +62,12 @@ function loadSampleData(native) {
   native.transaction(() => {
     // ── Zona ────────────────────────────────────────────────
     const zoneCount = native.prepare('SELECT COUNT(*) as n FROM zones').get();
-    let zoneId;
+    let zone;
     if (zoneCount.n === 0) {
-      const z = native.prepare('INSERT INTO zones (name) VALUES (?)').run(SAMPLE_ZONE);
-      zoneId = z.lastInsertRowid;
+      native.prepare('INSERT INTO zones (name) VALUES (?)').run(SAMPLE_ZONE);
+      zone = SAMPLE_ZONE;
     } else {
-      zoneId = native.prepare('SELECT id FROM zones LIMIT 1').get().id;
+      zone = native.prepare('SELECT name FROM zones ORDER BY id LIMIT 1').get().name;
     }
 
     // ── Categorías ──────────────────────────────────────────
@@ -86,15 +86,16 @@ function loadSampleData(native) {
     const insertInv = native.prepare(
       `INSERT INTO inventory
          (name, stock, minStock, unit, cost, salePrice, category, emoji, showInPOS, area)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 'almacen')`
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 'cocina')`
     );
     SAMPLE_INVENTORY.forEach(i => {
       insertInv.run(i.name, i.stock, i.minStock, i.unit, i.cost, i.salePrice, i.category, i.emoji);
     });
 
     // ── Mesas ───────────────────────────────────────────────
-    const insertTable = native.prepare('INSERT INTO tables (name, zone_id, status) VALUES (?, ?, ?)');
-    SAMPLE_TABLES.forEach(t => insertTable.run(t.name, zoneId, 'free'));
+    const insertTable = native.prepare("INSERT INTO tables (numero, zona, capacity, status) VALUES (?, ?, 4, 'free')");
+    const firstNumber = (native.prepare('SELECT MAX(numero) AS n FROM tables').get().n || 0) + 1;
+    SAMPLE_TABLES.forEach((_t, i) => insertTable.run(firstNumber + i, zone));
 
     result = {
       categories: catIds.length,
