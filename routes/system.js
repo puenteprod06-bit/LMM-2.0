@@ -32,6 +32,12 @@ function verifyOwnerPassword(native, password) {
 module.exports = function systemRoutes(db, { requireOwner, notifyChange, dbPath }) {
   const router = Router();
 
+  // Red de seguridad: copia de la base antes de cualquier borrado masivo.
+  async function backupFirst(native) {
+    if (!dbPath || !fs.existsSync(dbPath)) return;
+    await createSnapshot(native, { dbPath, prefix: 'antes-de-borrar', keep: 10 });
+  }
+
   // POST /api/system/reset  — borrar datos operativos (pedidos, menú, etc.)
   router.post('/reset', requireOwner, asyncHandler(async (req, res) => {
     const { password } = req.body;
@@ -67,6 +73,7 @@ module.exports = function systemRoutes(db, { requireOwner, notifyChange, dbPath 
 
     logger.info('[RESET] Autenticación OK — iniciando formateo del sistema...');
     try {
+      await backupFirst(native);
       native.transaction(() => {
         native.prepare('DELETE FROM order_items').run();
         native.prepare('DELETE FROM orders').run();
@@ -99,6 +106,7 @@ module.exports = function systemRoutes(db, { requireOwner, notifyChange, dbPath 
 
     const native = db._native;
     try {
+      await backupFirst(native);
       native.transaction((backup) => {
         native.prepare('DELETE FROM menu_ingredients').run();
         native.prepare('DELETE FROM order_items').run();
@@ -173,7 +181,7 @@ module.exports = function systemRoutes(db, { requireOwner, notifyChange, dbPath 
     const { password } = req.body;
     if (!password) return res.status(400).json({ success: false, error: 'Contraseña requerida' });
 
-    db.get('SELECT master_pass FROM config WHERE id = 1', [], (err, row) => {
+    db.get('SELECT master_pass FROM config WHERE id = 1', [], async (err, row) => {
       if (err || !row) return res.status(500).json({ success: false, error: 'Error de sistema' });
 
       const isLegacy = !row.master_pass.startsWith('$2b$');
@@ -182,6 +190,7 @@ module.exports = function systemRoutes(db, { requireOwner, notifyChange, dbPath 
 
       const native = db._native;
       try {
+        await backupFirst(native);
         native.transaction(() => {
           native.prepare('DELETE FROM order_items').run();
           native.prepare('DELETE FROM orders').run();

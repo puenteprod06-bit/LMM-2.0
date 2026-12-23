@@ -5,7 +5,6 @@
 // ============================================================
 
 const express    = require('express');
-const cors       = require('cors');
 const bodyParser = require('body-parser');
 const path       = require('path');
 const http       = require('http');
@@ -19,8 +18,11 @@ const { registerAuthRoutes } = require(path.join(appRoot, 'auth.js'));
 const Validator              = require(path.join(appRoot, 'validator.js'));
 
 const { startAutoBackup }                        = require('./services/backup');
-const { loadPrinterConfigFromDB, splitAndPrint } = require('./services/printer');
+const { loadPrinterConfigFromDB, getPrinterConfig, sendUsb } = require('./services/printer');
+const { getSystemPrinter }                       = require('./services/system-printer');
 const { requireSession, requireOwner }           = require('./middleware/requireAuth');
+const { resolveSession, sameOriginWrites, isSameOrigin } = require('./middleware/session');
+const { createComandas }                         = require('./services/comandas');
 const errorHandler                               = require('./middleware/errorHandler');
 
 // ── Rutas por dominio ─────────────────────────────────────────
@@ -36,43 +38,34 @@ const systemRoutes                                  = require('./routes/system')
 const mercadopagoRoutes                             = require('./routes/mercadopago');
 const arcaRoutes                                    = require('./routes/arca');
 const agentsRoutes                                  = require('./routes/agents');
+const comandasRoutes                                = require('./routes/comandas');
 const { runAgent }                                  = require('./services/agents');
-
-// ── CORS ──────────────────────────────────────────────────────
-const allowedOriginRegex = /^(https?:\/\/(?:localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[0-1])\.\d+\.\d+)(?::\d+)?)$/;
-
-const corsOptions = {
-  origin: (origin, callback) => {
-    if (!origin) return callback(null, true);
-    if (allowedOriginRegex.test(origin)) return callback(null, true);
-    logger.warn(`[CORS] Bloqueado: ${origin}`);
-    callback(new Error('No permitido por CORS'));
-  },
-  methods: ['GET', 'POST', 'PUT', 'DELETE'],
-  credentials: true
-};
 
 // ── App + HTTP + Socket.IO ────────────────────────────────────
 const app        = express();
-app.set('trust proxy', 1);
+// Sin proxy delante: la IP real es la de la conexión. Confiar en la cabecera
+// X-Forwarded-For permitía saltear el límite de intentos cambiándola.
+app.set('trust proxy', false);
 const httpServer = http.createServer(app);
+// La app y su servidor comparten dirección: ninguna otra web necesita leer
+// datos, así que no se habilita CORS y el tiempo real exige el mismo origen.
 const io         = new Server(httpServer, {
-  cors: {
-    origin: (origin, callback) => {
-      if (!origin || allowedOriginRegex.test(origin)) return callback(null, true);
-      callback(new Error('Origen WebSocket no permitido'));
-    },
-    methods: ['GET', 'POST']
-  },
+  allowRequest: (req, callback) => callback(null, isSameOrigin(req)),
   transports:   ['websocket', 'polling'],
   pingTimeout:  60000,
   pingInterval: 25000
 });
 
 // ── Middleware global ─────────────────────────────────────────
-app.use(cors(corsOptions));
+app.use(sameOriginWrites);
 app.use(bodyParser.json({ limit: '10mb' }));
 app.use(bodyParser.urlencoded({ limit: '10mb', extended: true }));
+// Pantallas de cocina y bar: http://<ip-de-la-pc>:3000/cocina y /bar
+app.get(['/cocina', '/bar'], (_req, res) => res.sendFile(path.join(appRoot, 'public', 'comandas.html')));
+app.get('/', (req, res, next) => {
+  if (req.query.mode === 'kitchen') return res.redirect('/cocina'); // enlace de versiones anteriores
+  next();
+});
 app.use(express.static(path.join(appRoot, 'public')));
 
 // ── notifyChange + sync-check ─────────────────────────────────
@@ -110,6 +103,14 @@ function notifyChange(event = 'data:updated', payload = {}) {
   }
 }
 
+// QR generado en la propia PC (tickets y Mercado Pago). Solo dibuja el texto
+// recibido, no accede a datos: por eso lo puede usar la ventana de impresión.
+app.get('/api/qr', (req, res) => {
+  const data = String(req.query.data || '');
+  if (!data || data.length > 1000) return res.status(400).end();
+  res.type('svg').send(require('qr-image').imageSync(data, { type: 'svg', margin: 1 }));
+});
+
 app.get('/api/sync-check', requireSession(db), (req, res) => res.json({ lastChange: lastDatabaseChange }));
 
 // ── Emergencia — broadcast a todos los clientes ───────────────
@@ -123,6 +124,14 @@ app.post('/api/emergency', requireSession(db), (req, res) => {
 app.post('/api/emergency-log', requireSession(db), (req, res) => res.json({ ok: true }));
 
 // ── Socket.IO ─────────────────────────────────────────────────
+// Solo dispositivos con sesión reciben pedidos y tickets en vivo.
+io.use((socket, next) => {
+  const session = resolveSession(db, socket.request);
+  if (!session) return next(new Error('NO_SESSION'));
+  socket.data.session = session;
+  next();
+});
+
 io.on('connection', (socket) => {
   const ip = socket.handshake.address;
   logger.info(`[Socket.IO] conexión: ${socket.id} (${ip}) — Total: ${io.engine.clientsCount}`);
@@ -135,22 +144,33 @@ io.on('connection', (socket) => {
     ['waiter', 'kitchen', 'admin', 'cashier', 'owner'].forEach(r => socket.leave(`role:${r}`));
     if (role) socket.join(`role:${role}`);
   });
-  socket.on('disconnect', (reason) =>
-    logger.info(`[Socket.IO] desconexión: ${socket.id} — ${reason}`)
-  );
+  socket.on('comandas:pantalla', ({ area } = {}) => comandas.screenOn(area, socket.id));
+  socket.on('disconnect', (reason) => {
+    comandas.screenOff(socket.id);
+    logger.info(`[Socket.IO] desconexión: ${socket.id} — ${reason}`);
+  });
   socket.on('error', (err) =>
     logger.error(`[Socket.IO] error en socket: ${err.message}`)
   );
 });
 
+// ── Canal de comandas (cocina, bar, impresoras) ───────────────
+const comandas = createComandas({
+  db,
+  notify: (event, payload) => io.emit(event, payload),
+  getConfig: getPrinterConfig,
+  sendUsb,
+  sendSystem: getSystemPrinter,
+});
+
 // ── Contexto inyectado en rutas ───────────────────────────────
 const ctx = {
+  comandas,
   requireSession: requireSession(db),
   requireOwner:   requireOwner(db),
   notifyChange,
   Validator,
   io,
-  splitAndPrint,
   runAgent,
   dbPath,
 };
@@ -174,6 +194,7 @@ app.use('/api/system',        systemRoutes(db, ctx));
 app.use('/api/mp',            mercadopagoRoutes(db, ctx));
 app.use('/api/arca',          arcaRoutes(db, ctx));
 app.use('/api/agents',        agentsRoutes(db, ctx));
+app.use('/api/comandas',      comandasRoutes(db, ctx));
 
 // /api/printer-config — alias explicito para el panel de configuracion
 // Express Router no acepta paths que empiezan con '-', asi que lo manejamos aqui
@@ -224,6 +245,7 @@ app.post('/print', requireSession(db), (req, res, next) => {
 
 // ── Servicios background ──────────────────────────────────────
 loadPrinterConfigFromDB(db._native);
+comandas.kick(); // retoma lo que quedó sin imprimir
 startAutoBackup(db._native, { dbPath });
 
 // ── Reanudar sincronización con la nube si ya estaba vinculada ──
@@ -262,6 +284,7 @@ app.use(errorHandler);
 const startServer = () => new Promise((resolve, reject) => {
   try {
     const PORT = process.env.PORT || 3000;
+    httpServer.once('error', reject); // p. ej. puerto ocupado: antes quedaba colgado 12 s
     httpServer.listen(PORT, '0.0.0.0', () => {
       logger.info(`Servidor activo en puerto ${PORT}`);
       resolve(PORT);

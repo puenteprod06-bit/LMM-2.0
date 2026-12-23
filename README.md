@@ -18,15 +18,20 @@ Supabase.
   de iconos Material Symbols.
 - Panel **Agentes** (solo propietario): análisis locales de demanda, costos,
   pedido sugerido, turnos y delivery. Solo leen la SQLite; no escriben ventas,
-  precios ni stock.
+  precios ni stock. Corren dentro de la app, sin Python.
+- **Entrada sin cuenta**: la primera vez, el dueño crea su contraseña en la PC y
+  recibe un código de recuperación. No hay registro ni activación.
+- **Sesión por dispositivo**: la PC usa `local_session`; celulares, tablets y
+  pantallas usan una cookie firmada (`middleware/session.js`).
+- **Comandas**: cada pedido se guarda en `print_jobs` y sale en la impresora de
+  su área (Windows, red o USB), con reintentos. Las pantallas se abren en
+  `http://<ip-de-la-pc>:3000/cocina` y `/bar`.
 
 ## Requisitos
 
 - Windows con Node.js y npm.
 - Electron 33 (Node 20 / ABI 130).
 - Módulos nativos compilados para Electron: `better-sqlite3`, `bcrypt`.
-- Python 3.10+ accesible en el PATH para el panel **Agentes**. Se puede
-  overridear con `LMM_AGENTS_PYTHON` (ruta al ejecutable).
 
 ## Instalación y arranque
 
@@ -54,9 +59,9 @@ Las credenciales **nunca** se versionan. Archivos ignorados por Git:
 
 Plantilla sin secretos: `.env.runtime.example`.
 
-Variables principales: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, campos Firebase,
-`PORT` y `LMM_INVENTORY_SYNC_V8`. Para agentes: `LMM_AGENTS_PYTHON` (ejecutable)
-y `LMM_AGENTS_DB` (solo diagnóstico; por defecto se usa la base de la app).
+Variables principales: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `PORT` y
+`LMM_INVENTORY_SYNC_V8`. `FIREBASE_API_KEY` es opcional: solo permite que los
+dueños con cuenta de versiones anteriores recuperen su contraseña.
 El motor V8 solo arranca si están activadas
 **las tres condiciones**: flag en `1`, `cloud_restaurant_id` configurado y
 credenciales Supabase completas. Detalle en

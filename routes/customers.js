@@ -11,7 +11,7 @@ module.exports = function customersRoutes(db, { requireSession, requireOwner, no
   const router = Router();
 
   // GET /api/customers
-  router.get('/', asyncHandler(async (req, res) => {
+  router.get('/', requireSession, asyncHandler(async (req, res) => {
     db.all('SELECT * FROM customers WHERE deleted IS NULL OR deleted = 0', [], (err, rows) => res.json(rows || []));
   }));
 

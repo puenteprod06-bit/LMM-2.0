@@ -2,6 +2,7 @@
 
 const { Router } = require('express');
 const logger = require('../logger');
+const { diffItems, areaOf } = require('../services/comandas');
 
 const asyncHandler = fn => (req, res, next) =>
   Promise.resolve(fn(req, res, next)).catch(next);
@@ -9,8 +10,53 @@ const asyncHandler = fn => (req, res, next) =>
 // ============================================================
 //  RUTAS DE ÓRDENES  —  /api/orders/*
 // ============================================================
-module.exports = function ordersRoutes(db, { requireSession, notifyChange }) {
+module.exports = function ordersRoutes(db, { requireSession, notifyChange, comandas = null }) {
   const router = Router();
+
+  // ── Comandas: cocina, bar e impresoras ─────────────────────
+  // Se guardan dentro de la transacción de la venta y se imprimen después.
+  const queueComanda = (order, items, kind) => {
+    if (comandas && items.length) comandas.enqueue(order, items, kind);
+  };
+  const sendComandas = () => { if (comandas) comandas.kick(); };
+
+  // Avisa al salón cuando un área terminó su parte del pedido.
+  function announceReady(orderId, area = null) {
+    const order = db.prepare(
+      `SELECT o.*, COALESCE(o.tableNumber, t.numero, o.tableId) AS mesa
+         FROM orders o LEFT JOIN tables t ON t.id = o.tableId WHERE o.id = ?`
+    ).get(orderId);
+    if (!order) return;
+    const items = db.prepare(
+      `SELECT name, qty, CASE WHEN LOWER(area) = 'bar' THEN 'bar' ELSE 'cocina' END AS area, COALESCE(status, 'pending') AS status
+         FROM order_items WHERE order_id = ? AND (deleted IS NULL OR deleted = 0)`
+    ).all(orderId);
+    const done = (i) => i.status === 'ready' || i.status === 'delivered';
+    const mine = area ? items.filter((i) => i.area === area) : items;
+    if (!mine.length || !mine.every(done)) return;
+    notifyChange('pedido_listo', {
+      orderId, mesaId: order.mesa, type: order.type, customer: order.customer || '',
+      items: mine.map(({ name, qty, area: a }) => ({ name, qty, area: a })),
+      allReady: items.every(done),
+    });
+  }
+
+  // El estado del pedido acompaña al de sus platos.
+  function syncOrderStatus(orderId) {
+    const order = db.prepare('SELECT status FROM orders WHERE id = ?').get(orderId);
+    if (!order || !['pending', 'preparing', 'ready', 'active'].includes(order.status)) return;
+    const states = db.prepare(
+      `SELECT COALESCE(status, 'pending') AS s FROM order_items WHERE order_id = ? AND (deleted IS NULL OR deleted = 0)`
+    ).all(orderId).map((row) => row.s);
+    if (!states.length) return;
+    let next = order.status;
+    if (states.every((s) => s === 'ready' || s === 'delivered')) next = 'ready';
+    else if (states.some((s) => s !== 'pending')) next = 'preparing';
+    else if (order.status === 'ready') next = 'pending';
+    if (next !== order.status) {
+      db.prepare('UPDATE orders SET status = ?, updatedAt = ? WHERE id = ?').run(next, Date.now(), orderId);
+    }
+  }
 
   // ── Listas blancas (validación de entrada) ─────────────────
   const VALID_STATUSES = new Set([
@@ -318,13 +364,21 @@ module.exports = function ordersRoutes(db, { requireSession, notifyChange }) {
       async (err, rows) => {
         if (err) return res.status(500).json({ error: err.message });
         try {
-          const orders = await Promise.all(
-            (rows || []).map(async row => {
-              const items = await getOrderItems(row.id);
-              return rowToOrder(row, items);
-            })
-          );
-          res.json(orders);
+          // Una sola consulta para todos los ítems (antes era una por pedido y
+          // la app se ponía lenta a medida que crecía el historial).
+          const byOrder = new Map();
+          for (const item of db.prepare(
+            `SELECT i.id, i.order_id, i.name, i.price, i.qty, i.lineTotal, i.note, i.itemType, i.invId,
+                    i.menuItemId, i.area, i.status, i.createdAt
+               FROM order_items i JOIN orders o ON o.id = i.order_id
+              WHERE o.status != 'cancelled' AND (o.deleted IS NULL OR o.deleted = 0)
+                AND (i.deleted IS NULL OR i.deleted = 0)
+              ORDER BY i.id`
+          ).all()) {
+            if (!byOrder.has(item.order_id)) byOrder.set(item.order_id, []);
+            byOrder.get(item.order_id).push(item);
+          }
+          res.json((rows || []).map((row) => rowToOrder(row, byOrder.get(row.id) || [])));
         } catch (e) {
           res.status(500).json({ error: e.message });
         }
@@ -543,6 +597,8 @@ module.exports = function ordersRoutes(db, { requireSession, notifyChange }) {
             });
 
             const merged = getOrderByIdSync(orderId);
+            queueComanda(merged, safeItems, 'agregado');
+            syncOrderStatus(orderId);
             return { merged, orderId, isMerge: true, hasShortage: stockResult.hasShortage, shortages: stockResult.shortages };
           }
         }
@@ -599,10 +655,12 @@ module.exports = function ordersRoutes(db, { requireSession, notifyChange }) {
         });
 
         const newOrder = getOrderByIdSync(orderId);
+        if (newOrder.status !== 'cancelled') queueComanda(newOrder, safeItems, 'nueva');
         return { newOrder, orderId, isMerge: false, hasShortage: stockResult.hasShortage, shortages: stockResult.shortages };
       });
 
       const txResult = tx();
+      sendComandas();
 
       // Notificar FUERA de la transacción (después del commit)
       if (txResult.isMerge) {
@@ -790,6 +848,11 @@ module.exports = function ordersRoutes(db, { requireSession, notifyChange }) {
             `UPDATE orders SET status = ?, updatedAt = ? WHERE id = ?`
           ).run('cancelled', Date.now(), numericId);
 
+          if (comandas) {
+            const order = getOrderByIdSync(numericId);
+            comandas.enqueueCancel(order, order.items);
+          }
+
           // V8: cancelación con reintegro de stock (op 'cancel').
           callV8Hook('onOrderCancelled', {
             orderId: numericId,
@@ -801,6 +864,7 @@ module.exports = function ordersRoutes(db, { requireSession, notifyChange }) {
         });
 
         const txResult = tx();
+        sendComandas();
         notifyChange('data:updated', { source: 'orders/update-status', orderId: numericId });
         res.json({ success: true, changes: txResult.alreadyCancelled ? 0 : 1 });
       } catch (err) {
@@ -999,19 +1063,32 @@ module.exports = function ordersRoutes(db, { requireSession, notifyChange }) {
         // Soft-delete de los items existentes y se reinsertan como nuevos.
         // (antes era un DELETE físico: no se propagaba a la nube y dejaba
         // huérfanos en Supabase cuando se editaba una orden desde otro dispositivo)
+        const sentItems = db.prepare(
+          `SELECT name, qty, note, area, menuItemId, invId, COALESCE(status, 'pending') AS status
+             FROM order_items WHERE order_id = ? AND (deleted IS NULL OR deleted = 0)`
+        ).all(orderId);
         db.prepare(
           `UPDATE order_items SET deleted = 1 WHERE order_id = ? AND (deleted IS NULL OR deleted = 0)`
         ).run(orderId);
 
+        // Lo que ya estaba en preparación o listo conserva su estado: antes,
+        // corregir un ítem hacía que la cocina viera todo el pedido como nuevo.
+        const previous = [...sentItems];
+        const statusOf = (item) => {
+          const i = previous.findIndex((p) => p.name === item.name && (p.note || '') === (item.note || '')
+            && areaOf(p) === areaOf(item) && Number(p.qty) >= Number(item.qty));
+          return i === -1 ? 'pending' : previous.splice(i, 1)[0].status;
+        };
+
         const stmtItems = db.prepare(
           `INSERT INTO order_items
              (order_id, name, price, qty, lineTotal, note, itemType, invId, menuItemId, area, status, createdAt)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         );
         for (const item of safeItems) {
           stmtItems.run(
             orderId, item.name, item.price, item.qty, item.lineTotal,
-            item.note, item.itemType, item.invId, item.menuItemId, item.area, now
+            item.note, item.itemType, item.invId, item.menuItemId, item.area, statusOf(item), now
           );
         }
 
@@ -1157,10 +1234,18 @@ module.exports = function ordersRoutes(db, { requireSession, notifyChange }) {
           userName: req.session.name || null,
         });
 
-        return { order: getOrderByIdSync(orderId), hasShortage: reconcileShortages.length > 0, shortages: reconcileShortages };
+        syncOrderStatus(orderId);
+        const updatedOrder = getOrderByIdSync(orderId);
+        if (!['delivered', 'cancelled'].includes(updatedOrder.status)) {
+          const changes = diffItems(sentItems, safeItems);
+          queueComanda(updatedOrder, changes, changes.every((c) => c.action === 'agregar') ? 'agregado' : 'cambio');
+        }
+
+        return { order: updatedOrder, hasShortage: reconcileShortages.length > 0, shortages: reconcileShortages };
       });
 
       const txResult = tx();
+      sendComandas();
 
       // Notificar FUERA de la transacción (después del commit)
       notifyChange('data:updated', { source: 'orders/modify-items', orderId });
@@ -1194,6 +1279,11 @@ module.exports = function ordersRoutes(db, { requireSession, notifyChange }) {
       [status, itemId],
       function (err) {
         if (err) return res.status(500).json({ error: err.message });
+        const row = db.prepare('SELECT order_id, area FROM order_items WHERE id = ?').get(itemId);
+        if (row) {
+          syncOrderStatus(row.order_id);
+          if (status === 'ready') announceReady(row.order_id, areaOf(row));
+        }
         notifyChange('data:updated', { source: 'orders/update-item-status' });
         res.json({ success: true, changes: this.changes });
       }
@@ -1213,16 +1303,19 @@ module.exports = function ordersRoutes(db, { requireSession, notifyChange }) {
       return res.status(400).json({ code: 'VALIDATION_ERROR', error: 'área inválida' });
     }
 
-    let sql = `UPDATE order_items SET status = ? WHERE order_id = ?`;
+    let sql = `UPDATE order_items SET status = ? WHERE order_id = ? AND (deleted IS NULL OR deleted = 0)`;
     const params = [status, orderId];
 
     if (area && area !== 'todas') {
-      sql += ` AND (area = ? OR area IS NULL)`;
+      // Un ítem sin área es de cocina; antes el bar también lo marcaba listo.
+      sql += ` AND (CASE WHEN LOWER(area) = 'bar' THEN 'bar' ELSE 'cocina' END) = ?`;
       params.push(area);
     }
 
     db.run(sql, params, function (err) {
       if (err) return res.status(500).json({ error: err.message });
+      syncOrderStatus(orderId);
+      if (status === 'ready') announceReady(orderId, area && area !== 'todas' ? area : null);
       notifyChange('data:updated', { source: 'orders/update-bulk-items', orderId });
       res.json({ success: true, changes: this.changes });
     });
@@ -1378,7 +1471,7 @@ module.exports = function ordersRoutes(db, { requireSession, notifyChange }) {
 
     try {
       const result = db._native.transaction(() => {
-        const order = db.prepare('SELECT id, uuid FROM orders WHERE id = ?').get(numericOrderId);
+        const order = db.prepare('SELECT id FROM orders WHERE id = ?').get(numericOrderId);
         if (!order) throw new Error('ORDER_NOT_FOUND');
 
         const { recordStockMovement } = require('../db');

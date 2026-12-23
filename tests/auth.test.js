@@ -4,16 +4,14 @@
  * tests/auth.test.js
  *
  * Cubre la lógica de auth.js a través del helper buildTestApp.
- * Las rutas /api/auth/* y /api/login/* no usan Firebase en tests
- * (FIREBASE_URL no está seteado → checkFirebaseLicense devuelve sin_conexion).
  *
  * Escenarios cubiertos:
  *   - GET  /api/auth/session    — con y sin sesión activa
- *   - POST /api/login/owner     — PC nueva, PC configurada (B1/B2), validaciones
+ *   - POST /api/auth/setup      — primera vez, sin cuenta
+ *   - POST /api/login/owner     — clave correcta/incorrecta, recuperación
  *   - POST /api/login/staff     — restaurante correcto/incorrecto, PIN válido/inválido
  *   - POST /api/auth/logout
  *   - POST /api/auth/change-password
- *   - POST /api/auth/register
  */
 
 const request = require('supertest');
@@ -22,7 +20,7 @@ const express = require('express');
 const bodyParser = require('body-parser');
 const Database = require('better-sqlite3');
 
-const { registerAuthRoutes, checkFirebaseLicense, registerInFirebase } = require('../auth');
+const { registerAuthRoutes } = require('../auth');
 const { requireSession, requireOwner } = require('../middleware/requireAuth');
 
 // ── Schema mínimo para auth ───────────────────────────────────
@@ -215,50 +213,152 @@ describe('POST /api/login/owner — validaciones', () => {
 });
 
 // ═══════════════════════════════════════════════════════════════
-//  POST /api/login/owner — PC nueva (CASO A)
+//  PRIMERA VEZ — el dueño crea su clave, sin cuenta ni internet
 // ═══════════════════════════════════════════════════════════════
-describe('POST /api/login/owner — CASO A: PC nueva', () => {
+describe('POST /api/auth/setup', () => {
+  const setup = (app, body = {}) => request(app).post('/api/auth/setup')
+    .send({ restaurant: 'La Trattoria', password: b64('mipassword'), ...body });
 
-  test('vincula PC y guarda cuenta local cuando no hay config', async () => {
-    // Sin config → isFirstLogin = true. Firebase no disponible (sin URL) → sin_conexion → permite
+  test('crea el dueño, entra y no llama a ningún servicio externo', async () => {
+    const realFetch = global.fetch;
+    global.fetch = jest.fn();
+    try {
+      const { app, native, notifyChange } = buildAuthApp({ withConfig: false });
+      expect((await request(app).get('/api/auth/setup-status')).body).toMatchObject({ needsSetup: true, canSetup: true });
+
+      const res = await setup(app);
+      expect(res.status).toBe(200);
+      expect(res.body.user).toMatchObject({ role: 'owner', restaurant: 'La Trattoria', isClient: false });
+      expect(res.body.recoveryCode).toMatch(/^([A-Z0-9]{4}-){3}[A-Z0-9]{4}$/);
+      const cfg = native.prepare('SELECT * FROM config WHERE id = 1').get();
+      expect(bcrypt.compareSync('mipassword', cfg.master_pass)).toBe(true);
+      expect(native.prepare('SELECT role FROM local_session WHERE id = 1').get().role).toBe('owner');
+      expect(notifyChange).toHaveBeenCalledWith('config:updated');
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect((await request(app).get('/api/auth/setup-status')).body.needsSetup).toBe(false);
+    } finally { global.fetch = realFetch; }
+  });
+
+  test('no puede pisar a un dueño que ya existe', async () => {
+    const { app, native } = buildAuthApp({ withConfig: true });
+    const res = await setup(app);
+    expect(res.status).toBe(409);
+    expect(native.prepare('SELECT master_pass FROM config').get().master_pass).toBe(BCRYPT_PASS);
+  });
+
+  test('conserva el resto de la configuración si la fila ya existía sin clave', async () => {
     const { app, native } = buildAuthApp({ withConfig: false });
-
-    const res = await request(app)
-      .post('/api/login/owner')
-      .send({ email: 'nuevo@test.com', password: b64('mipassword') });
-
-    expect(res.status).toBe(200);
-    expect(res.body.success).toBe(true);
-    expect(res.body.user.email).toBe('nuevo@test.com');
-    expect(res.body.user.role).toBe('owner');
-
-    // Debe haberse guardado en config
-    const config = native.prepare('SELECT master_email FROM config WHERE id = 1').get();
-    expect(config.master_email).toBe('nuevo@test.com');
+    native.prepare("INSERT INTO config (id, restaurant_name, currency) VALUES (1, 'X', 'U$S')").run();
+    expect((await setup(app)).status).toBe(200);
+    expect(native.prepare('SELECT currency FROM config').get().currency).toBe('U$S');
   });
 
-  test('guarda contraseña hasheada con bcrypt', async () => {
+  test('solo desde la PC: un equipo de la red recibe 403', async () => {
     const { app, native } = buildAuthApp({ withConfig: false });
-
-    await request(app)
-      .post('/api/login/owner')
-      .send({ email: 'nuevo@test.com', password: b64('mipassword') });
-
-    const config = native.prepare('SELECT master_pass FROM config WHERE id = 1').get();
-    expect(config.master_pass.startsWith('$2b$')).toBe(true);
-    expect(bcrypt.compareSync('mipassword', config.master_pass)).toBe(true);
+    const res = await request(app).post('/api/auth/setup').set('Host', '192.168.0.10:3000')
+      .send({ restaurant: 'Intruso', password: b64('mipassword') });
+    expect(res.status).toBe(403);
+    expect(native.prepare('SELECT COUNT(*) AS n FROM config').get().n).toBe(0);
   });
 
-  test('notifica config:updated al vincular', async () => {
-    const { app, notifyChange } = buildAuthApp({ withConfig: false });
-
-    await request(app)
-      .post('/api/login/owner')
-      .send({ email: 'nuevo@test.com', password: b64('mipassword') });
-
-    expect(notifyChange).toHaveBeenCalledWith('config:updated');
+  test('valida nombre y largo de la contraseña', async () => {
+    const { app } = buildAuthApp({ withConfig: false });
+    expect((await setup(app, { restaurant: ' ' })).status).toBe(400);
+    expect((await setup(app, { password: b64('corta') })).status).toBe(400);
   });
 
+  test('sin dueño configurado, el login pide configurar primero', async () => {
+    const { app, native } = buildAuthApp({ withConfig: false });
+    const res = await request(app).post('/api/login/owner').send({ email: 'nuevo@test.com', password: b64('mipassword') });
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('SETUP_REQUIRED');
+    expect(native.prepare('SELECT COUNT(*) AS n FROM config').get().n).toBe(0);
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════
+//  NADIE ENTRA SIN LA CLAVE
+// ═══════════════════════════════════════════════════════════════
+describe('Entrada del dueño — sin atajos', () => {
+  test('otro email con cualquier clave NO entra ni reemplaza al dueño', async () => {
+    const { app, native } = buildAuthApp();
+    const res = await request(app).post('/api/login/owner').send({ email: 'intruso@test.com', password: b64('cualquiera') });
+    expect(res.status).toBe(401);
+    expect(native.prepare('SELECT master_email, master_pass FROM config').get())
+      .toEqual({ master_email: 'owner@test.com', master_pass: BCRYPT_PASS });
+  });
+
+  test('entra solo con la contraseña', async () => {
+    const { app } = buildAuthApp();
+    expect((await request(app).post('/api/login/owner').send({ password: b64('testpass') })).status).toBe(200);
+  });
+
+  test('una clave con ñ guardada por la versión anterior sigue sirviendo', async () => {
+    const { app, native } = buildAuthApp({ withConfig: false });
+    const old = Buffer.from('contraseña', 'latin1').toString('utf8'); // así la guardaba la 2.3.3
+    native.prepare("INSERT INTO config (id, master_email, master_pass) VALUES (1, 'a@b.com', ?)").run(bcrypt.hashSync(old, 4));
+    expect((await request(app).post('/api/login/owner').send({ password: b64('contraseña') })).status).toBe(200);
+    expect(bcrypt.compareSync('contraseña', native.prepare('SELECT master_pass FROM config').get().master_pass)).toBe(true);
+  });
+
+  test('bloquea después de 10 intentos fallidos aunque cambien X-Forwarded-For', async () => {
+    const { app } = buildAuthApp();
+    let last;
+    for (let i = 0; i < 11; i++) {
+      last = await request(app).post('/api/login/owner').set('X-Forwarded-For', `1.2.3.${i}`).send({ password: b64('mala-clave') });
+    }
+    expect(last.status).toBe(429);
+  });
+});
+
+describe('Recuperar el acceso', () => {
+  const reset = (app, body) => request(app).post('/api/auth/reset-local').send(body);
+
+  test('saber el email no alcanza', async () => {
+    const { app, native } = buildAuthApp();
+    const res = await reset(app, { email: 'owner@test.com', password: b64('hackeada') });
+    expect(res.status).toBe(401);
+    expect(native.prepare('SELECT master_pass FROM config').get().master_pass).toBe(BCRYPT_PASS);
+  });
+
+  test('con el código cambia la clave, y el código sirve una sola vez', async () => {
+    const { app } = buildAuthApp();
+    const { body } = await request(app).post('/api/auth/recovery-code').send({ password: b64('testpass') });
+    const ok = await reset(app, { recoveryCode: body.recoveryCode.toLowerCase(), password: b64('clavenueva') });
+    expect(ok.status).toBe(200);
+    expect(ok.body.recoveryCode).not.toBe(body.recoveryCode);
+    expect((await request(app).post('/api/login/owner').send({ password: b64('clavenueva') })).status).toBe(200);
+    expect((await reset(app, { recoveryCode: body.recoveryCode, password: b64('otravezno') })).status).toBe(401);
+  });
+
+  test('el código nuevo pide la contraseña', async () => {
+    const { app } = buildAuthApp();
+    expect((await request(app).post('/api/auth/recovery-code').send({ password: b64('nolase') })).status).toBe(401);
+  });
+
+  describe('cuentas online de versiones anteriores', () => {
+    const realFetch = global.fetch;
+    beforeEach(() => { process.env.FIREBASE_API_KEY = 'k'; });
+    afterEach(() => { delete process.env.FIREBASE_API_KEY; global.fetch = realFetch; });
+    const attempt = (app) => request(app).post('/api/login/owner').send({ password: b64('cambiada-online') });
+
+    test('si la cuenta confirma la clave, actualiza la de la PC', async () => {
+      global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ localId: 'u1', email: 'owner@test.com' }) });
+      const { app, native } = buildAuthApp();
+      expect((await attempt(app)).status).toBe(200);
+      expect(bcrypt.compareSync('cambiada-online', native.prepare('SELECT master_pass FROM config').get().master_pass)).toBe(true);
+    });
+    test.each([
+      ['la rechaza', () => Promise.resolve({ ok: false, status: 400, json: async () => ({ error: { message: 'INVALID_PASSWORD' } }) })],
+      ['no hay internet', () => Promise.reject(new Error('offline'))],
+      ['responde 403', () => Promise.resolve({ ok: false, status: 403, json: async () => ({}) })],
+    ])('si %s, no entra', async (_n, impl) => {
+      global.fetch = jest.fn(impl);
+      const { app, native } = buildAuthApp();
+      expect((await attempt(app)).status).toBe(401);
+      expect(native.prepare('SELECT master_pass FROM config').get().master_pass).toBe(BCRYPT_PASS);
+    });
+  });
 });
 
 // ═══════════════════════════════════════════════════════════════
@@ -480,254 +580,4 @@ describe('POST /api/auth/change-password', () => {
     expect(res.status).toBe(404);
   });
 
-});
-
-// ═══════════════════════════════════════════════════════════════
-//  POST /api/auth/register
-// ═══════════════════════════════════════════════════════════════
-describe('POST /api/auth/register', () => {
-  const OLD_ENV = { ...process.env };
-
-  beforeEach(() => {
-    process.env.FIREBASE_DATABASE_URL = 'https://fb.test/';
-    process.env.FIREBASE_API_KEY = 'test-api-key';
-  });
-
-  afterEach(() => {
-    process.env.FIREBASE_DATABASE_URL = OLD_ENV.FIREBASE_DATABASE_URL;
-    process.env.FIREBASE_API_KEY = OLD_ENV.FIREBASE_API_KEY;
-    if (global.fetch && global.fetch.mockRestore) global.fetch.mockRestore();
-  });
-
-  function mockRegisterOk() {
-    global.fetch = jest.fn()
-      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ idToken: 'tok', localId: 'uid1' }) })
-      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => null })
-      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ok: true }) });
-  }
-
-  test('sin campos requeridos devuelve 400', async () => {
-    const { app } = buildAuthApp({ withConfig: false });
-    const res = await request(app).post('/api/auth/register').send({});
-    expect(res.status).toBe(400);
-  });
-
-  test('registra propietario y guarda en config', async () => {
-    mockRegisterOk();
-    const { app, native } = buildAuthApp({ withConfig: false });
-
-    const res = await request(app).post('/api/auth/register').send({
-      restaurant: 'La Trattoria',
-      name: 'Luigi',
-      email: 'luigi@trattoria.com',
-      password: 'supersecret'
-    });
-
-    expect(res.status).toBe(200);
-    expect(res.body.success).toBe(true);
-
-    const config = native.prepare('SELECT * FROM config WHERE id = 1').get();
-    expect(config.restaurant_name).toBe('La Trattoria');
-    expect(config.master_email).toBe('luigi@trattoria.com');
-    expect(config.master_pass.startsWith('$2b$')).toBe(true);
-  });
-
-  test('notifica config:updated al registrar', async () => {
-    mockRegisterOk();
-    const { app, notifyChange } = buildAuthApp({ withConfig: false });
-
-    await request(app).post('/api/auth/register').send({
-      restaurant: 'La Trattoria',
-      name: 'Luigi',
-      email: 'luigi@trattoria.com',
-      password: 'supersecret'
-    });
-
-    expect(notifyChange).toHaveBeenCalledWith('config:updated');
-  });
-
-  test('email se normaliza a min?sculas', async () => {
-    mockRegisterOk();
-    const { app, native } = buildAuthApp({ withConfig: false });
-
-    const res = await request(app).post('/api/auth/register').send({
-      restaurant: 'Rest?',
-      name: 'Owner',
-      email: 'OWNER@UPPER.COM',
-      password: 'password123'
-    });
-
-    expect(res.status).toBe(200);
-    const config = native.prepare('SELECT master_email FROM config WHERE id = 1').get();
-    expect(config.master_email).toBe('owner@upper.com');
-  });
-
-});
-
-describe('Firebase Auth y licencias', () => {
-  const OLD_ENV = { ...process.env };
-  let fetchMock;
-
-  function jsonResponse(body, { ok = true, status = 200 } = {}) {
-    return { ok, status, json: async () => body };
-  }
-
-  beforeEach(() => {
-    process.env.FIREBASE_DATABASE_URL = 'https://fb.test/';
-    process.env.FIREBASE_API_KEY = 'test-api-key';
-    fetchMock = jest.fn();
-    global.fetch = fetchMock;
-  });
-
-  afterEach(() => {
-    process.env.FIREBASE_DATABASE_URL = OLD_ENV.FIREBASE_DATABASE_URL;
-    process.env.FIREBASE_API_KEY = OLD_ENV.FIREBASE_API_KEY;
-    jest.restoreAllMocks();
-  });
-
-  describe('checkFirebaseLicense', () => {
-    test('sin configuración devuelve sin_conexion', async () => {
-      delete process.env.FIREBASE_DATABASE_URL;
-      const res = await checkFirebaseLicense('a@test.com', 5000, 'tok', 'uid1');
-      expect(res.estado).toBe('sin_conexion');
-      expect(fetchMock).not.toHaveBeenCalled();
-    });
-
-    test('lee la licencia por UID con idToken', async () => {
-      fetchMock.mockResolvedValueOnce(jsonResponse({ estado: 'activo', restaurant: 'Mi Resto' }));
-
-      const res = await checkFirebaseLicense('a@test.com', 5000, 'tok', 'uid1');
-
-      expect(res.estado).toBe('activo');
-      expect(res.data.restaurant).toBe('Mi Resto');
-      expect(fetchMock.mock.calls[0][0]).toBe(
-        'https://fb.test/licencias/uid1.json?auth=tok'
-      );
-    });
-
-    test('sin UID cae a la clave por email (datos viejos)', async () => {
-      fetchMock.mockResolvedValueOnce(jsonResponse({ estado: 'pendiente' }));
-
-      const res = await checkFirebaseLicense('a.b@test.com', 5000, null);
-
-      expect(res.estado).toBe('pendiente');
-      expect(fetchMock.mock.calls[0][0]).toBe(
-        'https://fb.test/licencias/a_b%40test_com.json'
-      );
-    });
-
-    test('respuesta no OK devuelve sin_conexion', async () => {
-      fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'denied' }, { ok: false, status: 401 }));
-
-      const res = await checkFirebaseLicense('a@test.com', 5000, 'tok', 'uid1');
-
-      expect(res.estado).toBe('sin_conexion');
-    });
-
-    test('error de red devuelve sin_conexion', async () => {
-      fetchMock.mockRejectedValueOnce(new Error('offline'));
-
-      const res = await checkFirebaseLicense('a@test.com', 5000, 'tok', 'uid1');
-
-      expect(res.estado).toBe('sin_conexion');
-    });
-  });
-
-  describe('registerInFirebase', () => {
-    test('sin password no intenta registrar', async () => {
-      const ok = await registerInFirebase({ email: 'a@test.com', name: 'A', restaurant: 'R' });
-      expect(ok).toBe(false);
-      expect(fetchMock).not.toHaveBeenCalled();
-    });
-
-    test('crea la cuenta y la licencia pendiente', async () => {
-      fetchMock
-        .mockResolvedValueOnce(jsonResponse({ idToken: 'tok', localId: 'uid1' }))
-        .mockResolvedValueOnce(jsonResponse(null))
-        .mockResolvedValueOnce(jsonResponse({ ok: true }));
-
-      const ok = await registerInFirebase({
-        email: 'A@Test.com',
-        password: 'secreto',
-        name: 'Ana',
-        restaurant: 'Mi Resto'
-      });
-
-      expect(ok).toBe(true);
-      expect(fetchMock.mock.calls[0][0]).toContain('/accounts:signUp?key=test-api-key');
-
-      const [putUrl, putOptions] = fetchMock.mock.calls[2];
-      expect(putUrl).toBe('https://fb.test/licencias/uid1.json?auth=tok');
-      expect(putOptions.method).toBe('PUT');
-      expect(JSON.parse(putOptions.body)).toMatchObject({
-        email: 'a@test.com',
-        restaurant: 'Mi Resto',
-        name: 'Ana',
-        estado: 'pendiente'
-      });
-    });
-
-    test('no pisa una licencia existente', async () => {
-      fetchMock
-        .mockResolvedValueOnce(jsonResponse({ idToken: 'tok', localId: 'uid1' }))
-        .mockResolvedValueOnce(jsonResponse({ estado: 'activo' }));
-
-      const ok = await registerInFirebase({
-        email: 'a@test.com',
-        password: 'secreto',
-        name: 'Ana',
-        restaurant: 'Mi Resto'
-      });
-
-      expect(ok).toBe(true);
-      expect(fetchMock).toHaveBeenCalledTimes(2);
-    });
-
-    test('si la cuenta ya existe, inicia sesión y reutiliza la licencia', async () => {
-      fetchMock
-        .mockResolvedValueOnce(jsonResponse(
-          { error: { message: 'EMAIL_EXISTS' } },
-          { ok: false, status: 400 }
-        ))
-        .mockResolvedValueOnce(jsonResponse({ idToken: 'tok2', localId: 'uid2' }))
-        .mockResolvedValueOnce(jsonResponse({ estado: 'pendiente' }));
-
-      const ok = await registerInFirebase({
-        email: 'a@test.com',
-        password: 'secreto',
-        name: 'Ana',
-        restaurant: 'Mi Resto'
-      });
-
-      expect(ok).toBe(true);
-      expect(fetchMock.mock.calls[1][0]).toContain('/accounts:signInWithPassword?key=test-api-key');
-      expect(fetchMock.mock.calls[2][0]).toBe('https://fb.test/licencias/uid2.json?auth=tok2');
-    });
-
-    test('si la cuenta existe y la password es incorrecta, no registra', async () => {
-      fetchMock
-        .mockResolvedValueOnce(jsonResponse(
-          { error: { message: 'EMAIL_EXISTS' } },
-          { ok: false, status: 400 }
-        ))
-        .mockResolvedValueOnce(jsonResponse(
-          { error: { message: 'INVALID_LOGIN_CREDENTIALS' } },
-          { ok: false, status: 400 }
-        ))
-        .mockResolvedValueOnce(jsonResponse(
-          { error: { message: 'INVALID_LOGIN_CREDENTIALS' } },
-          { ok: false, status: 400 }
-        ));
-
-      const ok = await registerInFirebase({
-        email: 'a@test.com',
-        password: 'mala',
-        name: 'Ana',
-        restaurant: 'Mi Resto'
-      });
-
-      expect(ok).toBe(false);
-      expect(fetchMock).toHaveBeenCalledTimes(3);
-    });
-  });
 });

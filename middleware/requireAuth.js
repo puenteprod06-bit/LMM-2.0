@@ -1,48 +1,40 @@
 'use strict';
 
 const logger = require('../logger');
+const { resolveSession } = require('./session');
 
 // ============================================================
 //  MIDDLEWARES DE AUTENTICACIÓN
+//  La sesión es la del dispositivo que hace la petición
+//  (ver middleware/session.js).
 // ============================================================
 
-// requireSession — cualquier usuario con sesión activa (owner o staff).
-// Usar en rutas operativas: órdenes, mesas, clientes, cocina.
-function requireSession(db) {
+function guard(db, isAllowed, message) {
   return function (req, res, next) {
+    let session;
     try {
-      const session = db._native.prepare('SELECT * FROM local_session WHERE id = 1').get();
-      if (!session) {
-        return res.status(401).json({ success: false, error: 'Sesión requerida', code: 'NO_SESSION' });
-      }
-      req.session = session;
-      next();
+      session = resolveSession(db, req);
     } catch (err) {
       logger.error('[Auth Middleware] Error leyendo sesión:', err.message);
-      res.status(500).json({ success: false, error: 'Error interno de autenticación' });
+      return res.status(500).json({ success: false, error: 'Error interno de autenticación' });
     }
+    if (!session) {
+      return res.status(401).json({ success: false, error: 'Sesión requerida', code: 'NO_SESSION' });
+    }
+    if (!isAllowed(session)) {
+      return res.status(403).json({ success: false, error: message, code: 'FORBIDDEN' });
+    }
+    req.session = session;
+    next();
   };
 }
 
-// requireOwner — solo el propietario (role = 'owner', is_client = 0).
-// Usar en rutas de configuración, empleados, menú, inventario, sistema.
-function requireOwner(db) {
-  return function (req, res, next) {
-    try {
-      const session = db._native.prepare('SELECT * FROM local_session WHERE id = 1').get();
-      if (!session) {
-        return res.status(401).json({ success: false, error: 'Sesión requerida', code: 'NO_SESSION' });
-      }
-      if (session.role !== 'owner' || session.is_client === 1) {
-        return res.status(403).json({ success: false, error: 'Se requieren permisos de propietario', code: 'FORBIDDEN' });
-      }
-      req.session = session;
-      next();
-    } catch (err) {
-      logger.error('[Auth Middleware] Error verificando propietario:', err.message);
-      res.status(500).json({ success: false, error: 'Error interno de autenticación' });
-    }
-  };
-}
+const isOwner = (session) => session.role === 'owner' && Number(session.is_client) !== 1;
 
-module.exports = { requireSession, requireOwner };
+// requireSession — cualquier usuario con sesión activa (owner o staff).
+const requireSession = (db) => guard(db, () => true, '');
+
+// requireOwner — solo el propietario.
+const requireOwner = (db) => guard(db, isOwner, 'Se requieren permisos de propietario');
+
+module.exports = { requireSession, requireOwner, guard, isOwner };

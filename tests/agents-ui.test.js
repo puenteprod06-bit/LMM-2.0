@@ -30,7 +30,7 @@ describe('Agentes — integración en la UI', () => {
     const js = read('public/pos-agents.js');
     expect(js).toContain('async function renderAgents()');
     expect(js).toContain("fetch('/api/agents')");
-    expect(js).toContain('fetch(`/api/agents/${encodeURIComponent(name)}`)');
+    expect(js).toContain('fetch(`/api/agents/${encodeURIComponent(name)}`');
     expect(js).toContain('agentsResultHTML');
     expect(js).toContain('window.runAgentUI = runAgentUI;');
     expect(js).toContain('window.goToAgents = goToAgents;');
@@ -43,16 +43,24 @@ describe('Agentes — integración en la UI', () => {
     expect(css).toContain('.agent-result__estado--warning{');
   });
 
-  test('base.py adapta el esquema real sin escribir en la base', () => {
-    const base = read('agents/base.py');
-    expect(base).toContain('CREATE TEMP VIEW sales AS');
-    expect(base).toContain('CREATE TEMP VIEW recipes AS');
-    expect(base).toContain("o.status = 'delivered'");
-    expect(base).toContain('agents.suppliers');
-    expect(base).toContain('agents.holidays');
+  test('los agentes no dependen de Python ni de archivos sueltos', () => {
+    const service = read('services/agents.js');
+    expect(service).not.toMatch(/child_process|spawn\(/);
+    expect(service).toContain('readonly: true');
+    expect(fs.existsSync(path.join(root, 'agents'))).toBe(false);
   });
 
-  test('el instalador incluye el directorio agents', () => {
-    expect(read('package.json')).toContain('"agents/**/*"');
+  test('pedir ayuda abre WhatsApp sin mandar datos del negocio', () => {
+    const js = read('public/pos-agents.js');
+    const fn = js.slice(js.indexOf('function askAgentHelp'), js.indexOf('async function renderAgents'));
+    expect(fn).toContain('openWhatsAppHelp(');
+    expect(fn).not.toMatch(/resumen|hallazgos|fetch\(/);
+  });
+
+  test('la app no carga nada de internet para dibujarse', () => {
+    const remote = /(?:src|href)=["']https?:|url\(["']?https?:/;
+    for (const f of ['public/index.html', 'public/comandas.html', 'public/styles.css', 'public/comandas.css', 'public/vendor/fonts.css']) {
+      expect(read(f)).not.toMatch(remote);
+    }
   });
 });

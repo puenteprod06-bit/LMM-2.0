@@ -368,7 +368,7 @@ module.exports = function inventoryRoutes(db, { requireSession, requireOwner, no
     const limit = Math.max(1, Math.min(100, parseInt(limitParam, 10) || 50));
     const offset = (page - 1) * limit;
 
-    const conditions = ['deleted IS NULL OR deleted = 0'];
+    const conditions = ['(deleted IS NULL OR deleted = 0)'];
     const params = [];
 
     if (inventory_id) {

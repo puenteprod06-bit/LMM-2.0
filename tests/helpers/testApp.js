@@ -413,7 +413,7 @@ function buildTestApp({ withOwnerSession = true, dbFile = null } = {}) {
   };
 
   const notifyChange  = jest.fn(); // spy — verificable en tests
-  const splitAndPrint = jest.fn().mockResolvedValue({ ok: true });
+
 
   const ctx = {
     requireSession: requireSession(db),
@@ -421,7 +421,7 @@ function buildTestApp({ withOwnerSession = true, dbFile = null } = {}) {
     notifyChange,
     Validator,
     io:          null,
-    splitAndPrint,
+
     dbPath:      dbFile || undefined,
     runAgent:    jest.fn().mockResolvedValue({
       agente: 'demanda', version: '1.0', resumen: 'ok', hallazgos: [], estado: 'ok'

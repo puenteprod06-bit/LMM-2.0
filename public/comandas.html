@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d1726">
+<title>Comandas</title>
+<link rel="icon" type="image/png" href="/logo.png">
+<link rel="stylesheet" href="/vendor/fonts.css">
+<link rel="stylesheet" href="/comandas.css">
+</head>
+<body>
+<header class="top">
+  <h1 id="title">Comandas</h1>
+  <span class="count" id="count"></span>
+  <span class="spacer"></span>
+  <span class="link" id="link" role="status">Conectando…</span>
+  <button class="ghost" id="sound" type="button" aria-pressed="false">Activar sonido</button>
+  <time id="clock"></time>
+</header>
+
+<main id="board" class="board" aria-live="polite"></main>
+
+<section id="done" class="done" hidden>
+  <h2>Listos</h2>
+  <div id="done-list"></div>
+</section>
+
+<form id="login" class="login" hidden autocomplete="off">
+  <h2 id="login-title">Entrar</h2>
+  <p id="login-place"></p>
+  <label>Tu nombre<input id="name" required autocapitalize="words"></label>
+  <label>PIN<input id="pin" type="password" inputmode="numeric" required maxlength="12"></label>
+  <p class="error" id="login-error" role="alert"></p>
+  <button type="submit">Entrar</button>
+</form>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="/comandas.js"></script>
+</body>
+</html>

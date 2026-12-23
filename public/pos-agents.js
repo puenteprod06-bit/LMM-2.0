@@ -1,11 +1,10 @@
 // Panel de agentes de inteligencia local (solo lectura).
 const AGENTS_UI = [
-  { name: 'pedido_sugerido', label: 'Pedido sugerido', icon: 'shopping_cart', priority: 'alta', desc: 'Insumos bajo mínimo + consumo estimado por proveedor.' },
-  { name: 'costo_por_plato', label: 'Costo por plato', icon: 'restaurant_menu', priority: 'alta', desc: 'Costo y margen de cada plato según sus recetas.' },
-  { name: 'demanda', label: 'Demanda', icon: 'trending_up', priority: 'media', desc: 'Proyección de platos por día de la semana.' },
-  { name: 'turnos', label: 'Turnos', icon: 'calendar_month', priority: 'media', desc: 'Propuesta de turnos según demanda y personal.' },
-  { name: 'comisiones_delivery', label: 'Comisiones delivery', icon: 'moped', priority: 'media', desc: 'Margen real por plataforma de delivery.' },
-  { name: 'reputacion', label: 'Reputación', icon: 'reviews', priority: 'baja', desc: 'Integración Premium con IA (solo aviso en local).' }
+  { name: 'pedido_sugerido', label: 'Pedido sugerido', icon: 'shopping_cart', priority: 'alta', desc: 'Qué comprar para la semana, según tu stock y lo que vendés.' },
+  { name: 'costo_por_plato', label: 'Costo por plato', icon: 'restaurant_menu', priority: 'alta', desc: 'Cuánto te cuesta y cuánto te deja cada plato.' },
+  { name: 'demanda', label: 'Demanda', icon: 'trending_up', priority: 'media', desc: 'Cuánto vas a vender cada día de la próxima semana.' },
+  { name: 'turnos', label: 'Turnos', icon: 'calendar_month', priority: 'media', desc: 'A quién poner cada día, según el trabajo esperado.' },
+  { name: 'comisiones_delivery', label: 'Comisiones delivery', icon: 'moped', priority: 'media', desc: 'Cuánto te deja el delivery después de la comisión.' }
 ];
 
 function agentsPriorityLabel(p) {
@@ -31,12 +30,25 @@ function agentsResultHTML(result) {
     ? `<ul class="agent-hallazgos">${result.hallazgos.map(agentsHallazgoHTML).join('')}</ul>`
     : '<p class="agent-result__empty">Sin hallazgos.</p>';
   return `<div class="agent-result__head">
-      <span class="agent-result__agent">${escapeHtml(String(result.agente || ''))}</span>
-      <span class="agent-result__estado agent-result__estado--${estado}">${estado}</span>
-      <span class="agent-result__time">${escapeHtml(String(result.generado || ''))}</span>
+      <span class="agent-result__agent">${escapeHtml(AGENTS_UI.find((a) => a.name === result.agente)?.label || String(result.agente || ''))}</span>
+      <span class="agent-result__estado agent-result__estado--${estado}">${estado === 'warning' ? 'para revisar' : 'todo bien'}</span>
+      <span class="agent-result__time">${escapeHtml(result.generado ? new Date(result.generado).toLocaleString('es-AR') : '')}</span>
     </div>
     <p class="agent-result__resumen">${escapeHtml(String(result.resumen || ''))}</p>
-    ${hallazgos}`;
+    ${hallazgos}
+    <div class="agent-help">
+      <span>¿Querés que lo resolvamos juntos?</span>
+      <button class="agent-help__btn" onclick="askAgentHelp('${escapeHtml(String(result.agente || ''))}')">
+        <span class="material-symbols-rounded">chat</span> Quiero que me ayuden con esto
+      </button>
+    </div>`;
+}
+
+// Abre WhatsApp con un mensaje escrito. No manda datos del negocio: el
+// dueño ve el texto y decide si lo envía.
+function askAgentHelp(name) {
+  const agent = AGENTS_UI.find((a) => a.name === name);
+  openWhatsAppHelp(`Hola, uso La Mente Maestra y quiero ayuda con ${agent ? agent.label.toLowerCase() : 'mi local'}.`);
 }
 
 async function renderAgents() {
@@ -44,7 +56,7 @@ async function renderAgents() {
     <div class="agents-console">
       <header class="agents-hero">
         <div>
-          <span class="agents-hero__eyebrow">Inteligencia local · solo lectura</span>
+          <span class="agents-hero__eyebrow">Análisis en tu PC · solo lectura</span>
           <h1>Agentes de La Mente Maestra</h1>
           <p id="agents-note">Analizá la base actual sin modificar ventas, precios ni stock.</p>
         </div>
@@ -58,6 +70,8 @@ async function renderAgents() {
           </div>
           <h2>${escapeHtml(a.label)}</h2>
           <p>${escapeHtml(a.desc)}</p>
+          ${a.name === 'comisiones_delivery' ? `<label class="agent-card__field">Comisión de tu app
+            <input id="agent-comision" type="number" min="0" max="99" inputmode="decimal" placeholder="30"> %</label>` : ''}
           <button class="agent-card__btn" onclick="runAgentUI('${a.name}', this)">
             <span class="material-symbols-rounded">play_arrow</span> EJECUTAR
           </button>
@@ -92,11 +106,12 @@ async function runAgentUI(name, btn) {
   }
 
   try {
-    const res = await fetch(`/api/agents/${encodeURIComponent(name)}`);
+    const comision = name === 'comisiones_delivery' ? ($('agent-comision')?.value || '') : '';
+    const res = await fetch(`/api/agents/${encodeURIComponent(name)}` + (comision ? `?comision=${encodeURIComponent(comision)}` : ''));
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
     if (resultBox) resultBox.innerHTML = agentsResultHTML(data);
-    toast(`${name}: análisis listo`, 'success');
+    toast('Análisis listo', 'success');
   } catch (e) {
     if (resultBox) resultBox.innerHTML = `<p class="agent-result__empty agent-result__empty--error">${escapeHtml(String(e.message || 'Error'))}</p>`;
     toast(`No se pudo ejecutar ${name}: ${e.message || 'error'}`, 'error');
@@ -119,4 +134,5 @@ function goToAgents() {
 
 window.renderAgents = renderAgents;
 window.runAgentUI = runAgentUI;
+window.askAgentHelp = askAgentHelp;
 window.goToAgents = goToAgents;

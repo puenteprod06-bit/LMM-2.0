@@ -10,12 +10,14 @@ const {
   EscposUSB: getEscposUSB
 } = require('../services/printer');
 
+const { areaOf } = require('../services/comandas');
+
 const asyncHandler = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 // ============================================================
 //  RUTAS DE IMPRESORA  —  /api/printer/*  /api/printer-config  /print
 // ============================================================
-module.exports = function printerRoutes(db, { notifyChange, io, requireSession, requireOwner }) {
+module.exports = function printerRoutes(db, { io, requireSession, requireOwner, comandas }) {
   const router = Router();
 
   // GET /api/printer/config
@@ -55,6 +57,10 @@ module.exports = function printerRoutes(db, { notifyChange, io, requireSession, 
       ],
       subtotal: 20, tax: 0, total: 20, discountAmt: 0
     };
+    if (comandas && (area === 'cocina' || area === 'bar')) {
+      const r = await comandas.test(area);
+      return res.json({ success: r.success, error: r.error, results: [{ area, ...r }] });
+    }
     try {
       const results = await printTicket(testOrder, area, { restaurant_name: 'La Mente Maestra' });
       res.json({ success: true, results });
@@ -74,6 +80,14 @@ module.exports = function printerRoutes(db, { notifyChange, io, requireSession, 
       db.all('SELECT * FROM order_items WHERE order_id = ? AND (deleted IS NULL OR deleted = 0)', [orderId], async (iErr, items) => {
         if (iErr) return res.status(500).json({ error: iErr.message });
         const fullOrder = { ...order, items: items || [] };
+        // Cocina y bar salen por la cola de comandas; la caja, como ticket.
+        if (comandas && area !== 'caja') {
+          const wanted = (items || []).filter((i) => area === 'all' || areaOf(i) === area);
+          comandas.enqueue(fullOrder, wanted, 'reimpresion');
+          comandas.kick();
+          const areas = [...new Set(wanted.map(areaOf))];
+          return res.json({ success: true, results: areas.map((a) => ({ area: a, success: true, method: 'cola' })) });
+        }
         db.get('SELECT * FROM config WHERE id = 1', [], async (_cErr, cfg) => {
           try {
             const results = await printTicket(fullOrder, area, cfg || {});
@@ -114,8 +128,9 @@ module.exports = function printerRoutes(db, { notifyChange, io, requireSession, 
     if (!order || !order.items || order.items.length === 0) {
       return res.status(400).json({ error: 'Pedido vacío o sin ítems' });
     }
-    if (order.id && _isPrintJobDuplicate(order.id)) {
-      logger.info(`🖨️  [/print] Pedido #${order.id} ya impreso vía splitAndPrint — ignorando duplicado`);
+    const queued = order.id && db._native.prepare('SELECT 1 FROM print_jobs WHERE order_id = ? LIMIT 1').get(order.id);
+    if (queued || (order.id && _isPrintJobDuplicate(order.id))) {
+      logger.info(`🖨️  [/print] Pedido #${order.id} ya enviado por el canal de comandas — ignorando duplicado`);
       return res.json({ success: true, results: [], note: 'already-printed-via-split' });
     }
     _registerPrintJob(order.id);

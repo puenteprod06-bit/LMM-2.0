@@ -133,6 +133,27 @@ async function createSnapshot(native, opts = {}) {
   };
 }
 
+/**
+ * Copia de seguridad antes de que una versión nueva agregue su tabla.
+ * Se hace una sola vez, solo si la base ya tiene pedidos, y es sincrónica:
+ * la tabla no se crea hasta que la copia terminó.
+ */
+function snapshotBeforeUpgrade(native, { dbPath, table }) {
+  try {
+    const exists = native.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table);
+    if (exists || !dbPath || !fs.existsSync(dbPath)) return null;
+    if (!native.prepare('SELECT 1 FROM orders LIMIT 1').get()) return null;
+    const dir = resolveBackupDir(dbPath);
+    fs.mkdirSync(dir, { recursive: true });
+    const dest = path.join(dir, `antes-de-actualizar-${timestamp()}.sqlite`);
+    native.exec(`VACUUM INTO '${dest.replace(/'/g, "''")}'`);
+    return dest;
+  } catch (err) {
+    require('../logger').warn('[Backup] No se pudo copiar la base antes de actualizar:', err.message);
+    return null;
+  }
+}
+
 function listSnapshots(backupDir) {
   if (!backupDir || !fs.existsSync(backupDir)) return [];
   return fs.readdirSync(backupDir)
@@ -257,6 +278,7 @@ function applyPendingRestore({ dbPath, backupDir } = {}) {
 }
 
 module.exports = {
+  snapshotBeforeUpgrade,
   resolveBackupDir,
   verifyDatabaseFile,
   createSnapshot,

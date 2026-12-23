@@ -1,6 +1,7 @@
 'use strict';
 
 const { Router } = require('express');
+const { isOwner } = require('../middleware/requireAuth');
 
 const asyncHandler = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
@@ -27,7 +28,20 @@ function tablesRouter(db, { requireSession, requireOwner, notifyChange }) {
   }));
 
   // POST /api/tables/save
-  router.post('/save', requireOwner, asyncHandler(async (req, res) => {
+  // El dueño crea y edita mesas. El personal solo puede cambiar lo del
+  // servicio (estado, mozo, comensales) de una mesa que ya existe.
+  router.post('/save', requireSession, asyncHandler(async (req, res) => {
+    if (!isOwner(req.session)) {
+      const { id, status, waiterId, waiterName, guests, openedAt } = req.body;
+      const known = db._native.prepare('SELECT id FROM tables WHERE id = ? AND COALESCE(deleted, 0) = 0').get(id ?? null);
+      if (!known || !VALID_TABLE_STATUSES.includes(status)) {
+        return res.status(403).json({ success: false, error: 'Se requieren permisos de propietario', code: 'FORBIDDEN' });
+      }
+      db._native.prepare('UPDATE tables SET status=?, waiterId=?, waiterName=?, guests=?, openedAt=? WHERE id=?')
+        .run(status, waiterId || null, waiterName || null, guests || null, openedAt || null, id);
+      notifyChange('tables:updated');
+      return res.json({ success: true });
+    }
     const { id, capacity, status, waiterId, waiterName, zona, numero, guests, openedAt } = req.body;
 
     // ── Whitelist de status ───────────────────────────────────
@@ -58,21 +72,12 @@ function tablesRouter(db, { requireSession, requireOwner, notifyChange }) {
     if (!Array.isArray(order) || order.length === 0) {
       return res.status(400).json({ error: 'order array requerido' });
     }
-    let pending = order.length;
-    let hasErr  = false;
-    for (const { id, sort_order, zona } of order) {
-      db.run(
-        'UPDATE tables SET sort_order = ?, zona = ? WHERE id = ?',
-        [sort_order ?? 0, zona || 'Salon', id],
-        (err) => { if (err) hasErr = true; }
-      );
-    }
-    // Notificar y responder luego de encolar todas las queries
-    setTimeout(() => {
-      notifyChange('tables:updated');
-      if (hasErr) res.status(500).json({ error: 'Partial update error' });
-      else        res.json({ success: true });
-    }, 80);
+    const update = db._native.prepare('UPDATE tables SET sort_order = ?, zona = ? WHERE id = ?');
+    db._native.transaction(() => {
+      for (const { id, sort_order, zona } of order) update.run(sort_order ?? 0, zona || 'Salón', id);
+    })();
+    notifyChange('tables:updated');
+    res.json({ success: true });
   }));
 
   // DELETE /api/tables/delete/:id

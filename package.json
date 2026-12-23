@@ -1,6 +1,6 @@
 {
   "name": "la-mente-maestra",
-  "version": "2.3.3",
+  "version": "2.3.4",
   "description": "Gestión Gastronómica - Sistema POS para Restaurantes",
   "main": "main.js",
   "author": "Puenteprod",
@@ -62,7 +62,6 @@
       "package.json",
       "routes/**/*",
       "services/**/*",
-      "agents/**/*",
       "middleware/**/*",
       "public/**/*",
       "node_modules/**/*"
@@ -95,7 +94,7 @@
     "publish": {
       "provider": "github",
       "owner": "puenteprod06-bit",
-      "repo": "LMM",
+      "repo": "LMM-2.0",
       "private": false
     }
   },
@@ -136,10 +135,17 @@
     "get-pixels": {
       "request": "npm:@cypress/request@^4.0.1"
     },
-    "engine.io": "6.6.12",
+    "engine.io": "6.6.13",
+    "electron-updater": {
+      "semver": "^7.8.6"
+    },
     "ws": "$ws"
   },
   "jest": {
+    "setupFiles": [
+      "<rootDir>/tests/helpers/isolate-data.js"
+    ],
+    "globalTeardown": "<rootDir>/tests/helpers/clean-data.js",
     "testEnvironment": "node",
     "testMatch": [
       "**/tests/**/*.test.js"

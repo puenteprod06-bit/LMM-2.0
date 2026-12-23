@@ -151,7 +151,7 @@ function isDuplicate(orderId, area) {
     socket.off('print:receipt');
 
     socket.on('print:ticket', async (payload) => {
-      const { area, html, orderId } = payload || {};
+      const { area, html, orderId, jobId } = payload || {};
 
       if (!html) {
         warn('Evento "print:ticket" sin HTML — ignorado');
@@ -167,7 +167,7 @@ function isDuplicate(orderId, area) {
       }
 
       // Guardia anti-duplicación
-      if (isDuplicate(orderId, area)) {
+      if (isDuplicate(jobId ? `job${jobId}` : orderId, area)) {
         log(`Ticket #${orderId}-${area} ya impreso — ignorando duplicado`);
         return;
       }
@@ -179,7 +179,9 @@ function isDuplicate(orderId, area) {
         // Así la primera vez pide impresora y guarda la preferencia,
         // las siguientes veces imprime silenciosamente sin diálogo.
         if (window.PrintManager) {
-          await window.PrintManager.print(
+          // Una prueba o reimpresión se pide a mano: sale aunque el automático esté apagado.
+          const asked = payload.kind === 'prueba' || payload.kind === 'reimpresion';
+          await window.PrintManager[asked ? 'printForced' : 'print'](
             window.PrintManager.TYPES.COMANDA,
             html,
             `comanda-#${orderId}-${area}`
