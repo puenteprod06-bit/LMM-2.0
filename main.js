@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog } = require('electron');
+const { app, BrowserWindow, dialog, shell } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const path = require('path');
 const fs = require('fs');
@@ -120,12 +120,24 @@ const APP_WINDOW_SIZE   = { width: 1200, height: 800 };
 //  NAVEGACIÓN SEGURA (Electron hardening)
 // ============================================================
 
-// Bloquear apertura de nuevas ventanas (setWindowOpenHandler)
-// El navegador de la app nunca debe abrir ventanas externas.
+// Ventanas nuevas: solo las pantallas de cocina y bar de la propia app.
+// WhatsApp se abre en el navegador de la persona. Todo lo demás se bloquea.
 app.on('web-contents-created', (event, webContents) => {
-  webContents.setWindowOpenHandler(() => ({
-    action: 'deny',
-  }));
+  webContents.setWindowOpenHandler(({ url }) => {
+    let target;
+    try { target = new URL(url); } catch { return { action: 'deny' }; }
+    if (target.origin === APP_URL && ['/cocina', '/bar'].includes(target.pathname)) {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          width: 1280, height: 800, frame: true, autoHideMenuBar: true, backgroundColor: '#0d1726',
+          webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true },
+        },
+      };
+    }
+    if (target.protocol === 'https:' && target.hostname === 'wa.me') shell.openExternal(target.href);
+    return { action: 'deny' };
+  });
 });
 
 // Bloquear navegación a URLs no permitidas (will-navigate)
@@ -377,7 +389,7 @@ function createMainWindow() {
           type:    'warning',
           title:   'Ordenes activas',
           message: `Hay ${tableCount} ${mesa} con ordenes activas`,
-          detail:  'Si cerras ahora se perdera el estado de las mesas abiertas.\n\xc2\xbfEstás seguro que querés cerrar?',
+          detail:  'Los pedidos quedan guardados, pero cocina, bar y los celulares se desconectan hasta que vuelvas a abrir.\n¿Seguro que querés cerrar?',
           buttons: ['Cancelar', 'Cerrar de todas formas'],
           defaultId: 0,
           cancelId:  0,
@@ -419,7 +431,7 @@ function setupAutoUpdater() {
 
   // Silencioso: descarga automática sin preguntar
   autoUpdater.autoDownload    = true;
-  autoUpdater.autoInstallOnAppQuit = false; // lo manejamos manualmente
+  autoUpdater.autoInstallOnAppQuit = true;  // nunca en medio del servicio
   autoUpdater.allowPrerelease = false;      // solo versiones estables
   autoUpdater.allowDowngrade  = false;      // no permitir downgrades
 
@@ -456,13 +468,9 @@ function setupAutoUpdater() {
   });
 
   autoUpdater.on('update-downloaded', (info) => {
-    logger.info(`✅ Actualización descargada: v${info.version}. Instalando...`);
-    // Cerrar splash si sigue visible y reiniciar para instalar
-    closeSplash();
-    // Dar 500ms para que el splash cierre limpiamente, luego instalar
-    setTimeout(() => {
-      autoUpdater.quitAndInstall(true, true); // isSilent=true, isForceRunAfter=true
-    }, 500);
+    // Se instala cuando el usuario cierra la app. Antes se reiniciaba sola
+    // apenas terminaba de bajar, aunque hubiera mesas abiertas.
+    logger.info(`✅ Actualización v${info.version} lista: se instala al cerrar la app.`);
   });
 
   autoUpdater.on('error', (err) => {
@@ -506,26 +514,6 @@ app.on('ready', async () => {
     await startServer();
     clearTimeout(serverTimeout);
     logger.info('🚀 Servidor listo');
-
-    // 3b. Iniciar sync con la nube si el local ya está vinculado a un restaurant_id
-    try {
-      const { db: dbApi } = require('./db');
-      const cfg = dbApi._native
-        ? dbApi._native.prepare('SELECT cloud_restaurant_id, supabase_url, supabase_anon_key FROM config WHERE id = 1').get()
-        : null;
-      if (cfg && cfg.cloud_restaurant_id && cfg.supabase_url && cfg.supabase_anon_key) {
-        const { initSync } = require('./sync-engine');
-        initSync({
-          supabaseUrl: cfg.supabase_url,
-          supabaseAnonKey: cfg.supabase_anon_key,
-          restaurantId: cfg.cloud_restaurant_id
-        });
-      } else {
-        logger.info('ℹ️ [SYNC] Local aún no vinculado a la nube (falta configurar en Ajustes > Sincronización)');
-      }
-    } catch (syncErr) {
-      logger.warn('⚠️ [SYNC] No se pudo iniciar el motor de sync:', syncErr.message);
-    }
 
     // 4. Crear ventana principal (oculta)
     createMainWindow();
@@ -633,13 +621,6 @@ ipcMain.handle('get-app-constants', () => {
 ipcMain.handle('get-admin-email', () => process.env.ADMIN_EMAIL);
 
 // ============================================================
-//  IPC TELEMETRY KEY
-//  La clave se lee desde .env en el proceso principal y se
-//  expone al renderer vía preload.js — nunca va en el bundle.
-// ============================================================
-ipcMain.handle('get-telemetry-key', () => process.env.TELEMETRY_API_KEY || '');
-
-// ============================================================
 //  IPC IMPRESIÓN — LISTA DE IMPRESORAS
 //  El renderer la usa para mostrar el selector la primera vez.
 // ============================================================
@@ -658,38 +639,45 @@ ipcMain.handle('get-printers', async () => {
 //  Usa la impresora guardada en PrintManager (localStorage).
 //  { html: string, printerName: string }
 // ============================================================
-ipcMain.handle('print-ticket-silent', async (event, { html, printerName }) => {
+function printSilent(html, printerName) {
   return new Promise((resolve) => {
     const pw = new BrowserWindow({
       show:  false,
       title: 'La Mente Maestra – Impresión',
-      webPreferences: { nodeIntegration: false, contextIsolation: true },
+      webPreferences: { nodeIntegration: false, contextIsolation: true, javascript: false },
     });
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      // Windows necesita un momento antes de cerrar para no cancelar el trabajo.
+      setTimeout(() => { try { pw.destroy(); } catch (_) {} }, 1200);
+      resolve(result);
+    };
+    const timer = setTimeout(() => finish({ success: false, errorType: 'La impresora no respondió' }), 15000);
 
-    pw.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
-
+    pw.webContents.once('did-fail-load', (_e, _code, desc) => finish({ success: false, errorType: desc }));
     pw.webContents.once('did-finish-load', () => {
       pw.webContents.print(
-        {
-          silent:          true,          // ← SIN diálogo
-          printBackground: true,
-          deviceName:      printerName,   // ← Impresora guardada
-          margins:         { marginType: 'none' },
-          color:           false,
-        },
-        (success, errorType) => {
-          setTimeout(() => { try { pw.close(); } catch (_) {} }, 1200);
-          resolve({ success, errorType: errorType || null });
-        }
+        { silent: true, printBackground: true, deviceName: printerName, margins: { marginType: 'none' }, color: false },
+        (success, errorType) => finish({ success, errorType: errorType || null })
       );
     });
-
-    // Timeout de seguridad: 15 s
-    setTimeout(() => {
-      try { pw.close(); } catch (_) {}
-      resolve({ success: false, errorType: 'timeout' });
-    }, 15000);
+    pw.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html)).catch((err) =>
+      finish({ success: false, errorType: err.message }));
   });
+}
+ipcMain.handle('print-ticket-silent', (_event, { html, printerName }) => printSilent(html, printerName));
+
+// El canal de comandas imprime desde el servidor, sin depender de qué
+// pantalla esté abierta en la ventana principal.
+require('./services/system-printer').setSystemPrinter({
+  print: printSilent,
+  list: async () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return [];
+    return (await mainWindow.webContents.getPrintersAsync()).map((p) => ({ name: p.name, isDefault: p.isDefault }));
+  },
 });
 
 // ============================================================

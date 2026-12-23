@@ -27,12 +27,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   printTicketSilent: (html, printerName) =>
     ipcRenderer.invoke('print-ticket-silent', { html, printerName }),
 
-  // ── Telemetry API key — leída desde process.env en main ────
-  // La clave nunca viaja en el bundle del renderer; se expone
-  // de forma segura desde el proceso principal vía IPC.
-  // Renderer calls: const key = await window.electronAPI.getTelemetryKey()
-  getTelemetryKey: () => ipcRenderer.invoke('get-telemetry-key'),
-
   // ── Controles de ventana propios (la ventana es frameless) ─
   winMinimize:       () => ipcRenderer.invoke('win-minimize'),
   winToggleMaximize: () => ipcRenderer.invoke('win-toggle-maximize'),

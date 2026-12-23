@@ -12,6 +12,7 @@ logger.info('🔧 [DB] Cargando adaptador de base de datos...');
 
 // Ruta de la base de datos
 const dbDir = getDbDir();
+const { snapshotBeforeUpgrade } = require('./services/db-backup');
 const dbPath = getDbPath();
 
 if (!fs.existsSync(dbDir)) {
@@ -25,6 +26,8 @@ logger.info('-------------------------------------------');
 
 // Abrir base de datos
 const _db = new Database(dbPath);
+// Copia de seguridad antes de tocar el esquema de una base existente.
+snapshotBeforeUpgrade(_db, { dbPath, table: 'print_jobs' });
 _db.pragma('journal_mode = WAL');
 
 // ═════════════════════════════════════════════════════════════════════════
@@ -518,6 +521,16 @@ addColumnIfMissing('orders', 'groupKey', 'TEXT');
 addColumnIfMissing('order_items', 'status', "TEXT DEFAULT 'pending'");
 addColumnIfMissing('order_items', 'createdAt', 'INTEGER');
 
+// Borrado lógico: lo usan todas las pantallas. Faltaba en las instalaciones
+// nuevas sin nube y la app no podía mostrar menú, mesas ni pedidos.
+for (const table of ['orders', 'order_items', 'menu_items', 'inventory', 'customers', 'employees', 'tables']) {
+  addColumnIfMissing(table, 'deleted', 'INTEGER DEFAULT 0');
+}
+// Datos de la nube: vacíos hasta vincularla (sin ellos no se podía vincular).
+addColumnIfMissing('config', 'cloud_restaurant_id', 'TEXT');
+addColumnIfMissing('config', 'supabase_url', 'TEXT');
+addColumnIfMissing('config', 'supabase_anon_key', 'TEXT');
+
 // ============================================================
 //  FUNCIÓN PARA AGREGAR ÍNDICES (SI NO EXISTEN)
 // ============================================================
@@ -718,9 +731,13 @@ function saveLocalSession(sessionData) {
   const { version: appVersion } = require('./package.json');
   try {
     addColumnIfMissing('local_session', 'app_version', 'TEXT');
-    const stmt = _db.prepare(`INSERT OR REPLACE INTO local_session 
+    // UPSERT: con REPLACE cada login borraba device_id y volvía a subir todo a la nube.
+    const stmt = _db.prepare(`INSERT INTO local_session
       (id, email, role, name, restaurant, is_client, last_login, app_version)
-      VALUES (1, ?, ?, ?, ?, ?, ?, ?)`);
+      VALUES (1, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET email=excluded.email, role=excluded.role, name=excluded.name,
+        restaurant=excluded.restaurant, is_client=excluded.is_client,
+        last_login=excluded.last_login, app_version=excluded.app_version`);
     stmt.run(safeLower(email), role || 'staff', name || '', restaurant || '', isClient ? 1 : 0, Date.now(), appVersion);
     logger.info('💾 [DB] Sesión guardada (v' + appVersion + ')');
   } catch (err) {
@@ -759,8 +776,9 @@ function getLocalSession() {
 
 function clearLocalSession() {
   try {
-    _db.prepare("DELETE FROM local_session WHERE id = 1").run();
-    logger.info('🗑️ [DB] Sesión borrada');
+    // Se conserva la fila: guarda el identificador del equipo para la nube.
+    _db.prepare("UPDATE local_session SET email=NULL, role=NULL, name=NULL, restaurant=NULL, is_client=0 WHERE id = 1").run();
+    logger.info('🗑️ [DB] Sesión cerrada');
   } catch (err) {
     logger.error('Error borrando sesión:', err.message);
   }
