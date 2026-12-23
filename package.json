@@ -142,6 +142,10 @@
     "ws": "$ws"
   },
   "jest": {
+    "setupFiles": [
+      "<rootDir>/tests/helpers/isolate-data.js"
+    ],
+    "globalTeardown": "<rootDir>/tests/helpers/clean-data.js",
     "testEnvironment": "node",
     "testMatch": [
       "**/tests/**/*.test.js"
