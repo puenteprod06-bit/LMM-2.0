@@ -1,0 +1,52 @@
+name: Instalador de Windows
+# Arma el instalador, lo instala en un Windows limpio y lo usa como el primer
+# día de un cliente. No publica nada: deja el instalador como resultado.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['release/**']
+permissions:
+  contents: read
+jobs:
+  instalador:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run rebuild
+      - name: Pruebas dentro de Electron
+        run: npm test
+      - name: Configuración sin credenciales
+        shell: pwsh
+        run: |
+          "LMM_INVENTORY_SYNC_V8=0`nPORT=3000" | Set-Content -Encoding ascii .env.runtime
+      - name: Armar el instalador
+        run: npm run dist -- --publish never
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
+      - name: Instalar
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem dist -Filter *.exe | Where-Object Name -notmatch 'uninstaller' | Select-Object -First 1
+          Get-FileHash $exe.FullName -Algorithm SHA256 | Format-List
+          $p = Start-Process $exe.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "El instalador terminó con $($p.ExitCode)" }
+          $app = "$env:ProgramFiles\La Mente Maestra\La Mente Maestra.exe"
+          if (!(Test-Path $app)) { throw "No quedó instalada en $app" }
+          Start-Process $app
+      - name: Usar la app instalada
+        run: node scripts/smoke-installed.js
+      - name: Registro de la app
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem $env:APPDATA\la-mente-maestra -Recurse -Filter *.log -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 60 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instalador
+          path: |
+            dist/*.exe
+            dist/*.blockmap
+            dist/latest.yml
+          if-no-files-found: error
