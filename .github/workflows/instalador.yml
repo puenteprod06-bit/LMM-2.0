@@ -1,0 +1,106 @@
+name: Instalador de Windows
+# Arma el instalador, lo usa en un Windows limpio como el primer día de un
+# cliente y encima de una versión anterior. Solo publica si se pide a mano
+# y todo lo anterior salió bien.
+on:
+  push:
+    branches: ['release/**']
+  workflow_dispatch:
+    inputs:
+      publicar:
+        description: Publicar esta versión para descargar
+        type: boolean
+        default: false
+permissions:
+  contents: read
+env:
+  APP: C:\Program Files\La Mente Maestra\La Mente Maestra.exe
+jobs:
+  armar:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run rebuild
+      - run: npm test
+      - name: Configuración sin credenciales
+        shell: pwsh
+        run: |
+          "LMM_INVENTORY_SYNC_V8=0`nPORT=3000" | Set-Content -Encoding ascii .env.runtime
+      - name: Armar el instalador
+        run: npm run dist -- --publish never
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
+      - name: Preparar los archivos con el nombre que busca la actualización
+        shell: pwsh
+        run: |
+          $url = (Select-String -Path dist/latest.yml -Pattern '^path: (.+)$').Matches[0].Groups[1].Value.Trim()
+          New-Item -ItemType Directory salida | Out-Null
+          $exe = Get-ChildItem dist -Filter '*Setup*.exe' | Select-Object -First 1
+          Copy-Item $exe.FullName "salida/$url"
+          Copy-Item "$($exe.FullName).blockmap" "salida/$url.blockmap"
+          Copy-Item $exe.FullName salida/La-Mente-Maestra-Setup.exe
+          Copy-Item dist/latest.yml salida/latest.yml
+          Get-ChildItem salida
+      - uses: actions/upload-artifact@v4
+        with: { name: instalador, path: salida, if-no-files-found: error }
+
+  primer-dia:
+    needs: armar
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: instalador, path: salida }
+      - name: Instalar y abrir
+        shell: pwsh
+        run: |
+          $p = Start-Process salida/La-Mente-Maestra-Setup.exe -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "El instalador terminó con $($p.ExitCode)" }
+          Start-Process $env:APP
+      - run: node scripts/smoke-installed.js
+
+  actualizar:
+    needs: armar
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: instalador, path: salida }
+      - name: Instalar la 2.3.3 publicada y usarla
+        shell: pwsh
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release download v2.3.3 --pattern '*.exe' --dir vieja
+          $p = Start-Process (Get-ChildItem vieja -Filter *.exe).FullName -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "La 2.3.3 terminó con $($p.ExitCode)" }
+          Start-Process $env:APP
+      - run: node scripts/smoke-upgrade.js antes
+      - name: Instalar la nueva encima
+        shell: pwsh
+        run: |
+          Get-Process 'La Mente Maestra' -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep 3
+          $p = Start-Process salida/La-Mente-Maestra-Setup.exe -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "El instalador terminó con $($p.ExitCode)" }
+          Start-Process $env:APP
+      - run: node scripts/smoke-upgrade.js despues
+
+  publicar:
+    if: github.event_name == 'workflow_dispatch' && inputs.publicar
+    needs: [primer-dia, actualizar]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: instalador, path: salida }
+      - env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          v="v$(node -p "require('./package.json').version")"
+          gh release create "$v" salida/* --target "$GITHUB_SHA" --title "$v" --notes-file "docs/novedades/$v.md" --latest
