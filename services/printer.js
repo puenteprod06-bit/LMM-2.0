@@ -4,34 +4,27 @@
 //  SERVICIO DE IMPRESIÓN — Motor ESC/POS + Fallback HTML
 //  Soporta: USB (Epson TM-T20III), Red TCP/IP, Fallback web
 //
-//  CONFIGURACIÓN USB: Cambiar enabled:true en PRINTER_CONFIG
-//  CONFIGURACIÓN RED: Cambiar type:'network' + IP + enabled:true
+//  Las comandas de cocina y bar salen por services/comandas.js;
+//  acá queda el ticket de caja y la configuración por área.
 // ============================================================
 
-// ── Carga opcional de drivers ESC/POS ────────────────────────
 const logger = require('../logger');
-let escpos, EscposUSB, EscposNetwork;
+const { sendTcp } = require('./comandas');
+const { encode, escapeHtml } = require('./escpos-ticket');
+
+// El USB directo es opcional: en Windows necesita un driver especial, por
+// eso lo normal es usar la impresora instalada en Windows (type 'windows').
+let EscposUSB;
 try {
-  escpos    = require('escpos');
   EscposUSB = require('escpos-usb');
-  escpos.USB = EscposUSB;
-  logger.info('🖨️  [Printer] Driver USB cargado ✓');
 } catch (_) {
-  logger.warn('🖨️  [Printer] escpos-usb no instalado — USB desactivado (normal si no hay impresora)');
-}
-try {
-  EscposNetwork = require('escpos-network');
-  logger.info('🖨️  [Printer] Driver Network cargado ✓');
-} catch (_) {
-  logger.warn('🖨️  [Printer] escpos-network no instalado — Red desactivada');
+  logger.warn('🖨️  [Printer] escpos-usb no instalado — USB directo desactivado');
 }
 
 // ── Configuración por defecto ─────────────────────────────────
-// ⚙️  EDITAR AQUÍ para configurar tu hardware:
-//   type: 'usb'     → Epson conectada por USB al servidor
-//   type: 'network' → Epson con IP fija en la red local
-//   enabled: true   → Activar impresión física
-//   enabled: false  → Solo fallback HTML (imprime en el navegador)
+//   type: 'windows' → impresora instalada en Windows (printerName)
+//   type: 'network' → impresora de red (ip, port)
+//   type: 'usb'     → USB directo (usbId opcional)
 const DEFAULT_PRINTER_CONFIG = {
   cocina: { type: 'usb', enabled: true, encoding: 'CP858' },
   bar:    { type: 'usb', enabled: true, encoding: 'CP858' },
@@ -146,7 +139,7 @@ function buildTicketHTML(order, area, config = {}) {
     colorFondoEtiqueta  = '#c05621';
   } else {
     const mesaVisual = order.tableNumber || order.tableId;
-    encabezadoPrincipal = `MESA ${mesaVisual}`;
+    encabezadoPrincipal = `MESA ${escapeHtml(mesaVisual)}`;
     colorFondoEtiqueta  = '#000';
   }
 
@@ -160,8 +153,8 @@ function buildTicketHTML(order, area, config = {}) {
   const itemsHTML = items.map(item => `
     <tr>
       <td colspan="2" style="padding:4px 0; font-size:15px; font-weight:700">
-        ● x${item.qty} — ${item.name.toUpperCase()}
-        ${item.note ? '<br><span style="font-size:12px; font-weight:800; color:#000; display:block; padding:1px 0 2px 4px; letter-spacing:0.03em">&#8627; ' + item.note.toUpperCase() + '</span>' : ''}
+        ● x${escapeHtml(item.qty)} — ${escapeHtml(String(item.name || '').toUpperCase())}
+        ${item.note ? '<br><span style="font-size:12px; font-weight:800; color:#000; display:block; padding:1px 0 2px 4px; letter-spacing:0.03em">&#8627; ' + escapeHtml(String(item.note).toUpperCase()) + '</span>' : ''}
       </td>
     </tr>`).join('');
 
@@ -180,15 +173,15 @@ function buildTicketHTML(order, area, config = {}) {
 </style>
 </head><body>
 <div class="header">
-  <div class="restaurant">${restaurant}</div>
+  <div class="restaurant">${escapeHtml(restaurant)}</div>
   <div class="area-label">${areaLabel}</div>
-  <div class="order-id">Pedido #${order.id}</div>
+  <div class="order-id">Pedido #${escapeHtml(order.id)}</div>
   <div style="font-size:20px; font-weight:900; margin:5px 0; background: ${colorFondoEtiqueta}; color: #fff; display:inline-block; padding:5px 15px; border-radius: 5px; border:2px solid #000;">
     ${encabezadoPrincipal}
   </div>
   <div style="margin-top:5px;">${dateStr} — ${timeStr}</div>
-  <div>Mozo: ${order.waiterName || 'Staff'}</div>
-  ${order.customer ? `<div style="font-weight:bold; margin-top:3px;">Cliente: ${order.customer.toUpperCase()}</div>` : ''}
+  <div>Mozo: ${escapeHtml(order.waiterName || 'Staff')}</div>
+  ${order.customer ? `<div style="font-weight:bold; margin-top:3px;">Cliente: ${escapeHtml(String(order.customer).toUpperCase())}</div>` : ''}
 </div>
 <hr>
 <table>${itemsHTML}</table>
@@ -196,58 +189,42 @@ function buildTicketHTML(order, area, config = {}) {
 </body></html>`;
 }
 
-// ── Impresión vía USB ─────────────────────────────────────────
-async function _printViaUSB(ticketText, areaConfig) {
+// ── Impresión directa por USB ─────────────────────────────────
+const usbIdOf = (d) => `${(d.deviceDescriptor?.idVendor || 0).toString(16)}:${(d.deviceDescriptor?.idProduct || 0).toString(16)}`.toUpperCase();
+
+/** Envía bytes ESC/POS a la impresora USB del área (cfg.usbId) o a la primera. */
+function sendUsb(buffer, cfg = {}) {
   return new Promise((resolve, reject) => {
-    if (!escpos || !EscposUSB) {
-      return reject(new Error('Driver escpos-usb no disponible. Instalá: npm install escpos escpos-usb'));
-    }
-    let devices;
+    if (!EscposUSB) return reject(new Error('USB directo no disponible'));
+    let device;
+    let settled = false;
+    const finish = (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { if (device) device.close(); } catch { /* ya estaba cerrada */ }
+      if (err) reject(err); else resolve();
+    };
+    const timer = setTimeout(() => finish(new Error('La impresora USB no responde')), 5000);
     try {
-      devices = EscposUSB.findPrinter();
-    } catch (e) {
-      return reject(new Error(`Error buscando impresoras USB: ${e.message}`));
+      const list = EscposUSB.findPrinter() || [];
+      const chosen = cfg.usbId ? list.find((d) => usbIdOf(d) === String(cfg.usbId).toUpperCase()) : list[0];
+      if (!chosen) return finish(new Error('No se encontró la impresora USB'));
+      device = new EscposUSB(chosen);
+      device.open((openErr) => {
+        if (openErr) return finish(new Error(`USB: ${openErr.message}`));
+        device.write(buffer, (writeErr) => finish(writeErr ? new Error(`USB: ${writeErr.message}`) : null));
+      });
+    } catch (err) {
+      finish(new Error(`USB: ${err.message}`));
     }
-    if (!devices || devices.length === 0) {
-      return reject(new Error('No se encontró ninguna impresora USB conectada'));
-    }
-    const device  = new EscposUSB(devices[0]);
-    const printer = new escpos.Printer(device, { encoding: areaConfig.encoding || 'CP858' });
-    const timeout = setTimeout(() => reject(new Error('Timeout abriendo conexión USB (5s)')), 5000);
-    device.open((openErr) => {
-      clearTimeout(timeout);
-      if (openErr) return reject(new Error(`Error abriendo USB: ${openErr.message}`));
-      try {
-        printer.font('a').align('lt').size(1, 1).text(ticketText).cut().close();
-        resolve();
-      } catch (printErr) {
-        reject(new Error(`Error durante impresión USB: ${printErr.message}`));
-      }
-    });
   });
 }
 
-// ── Impresión vía red TCP ─────────────────────────────────────
-async function _printViaNetwork(ticketText, areaConfig) {
-  return new Promise((resolve, reject) => {
-    if (!escpos || !EscposNetwork) {
-      return reject(new Error('Driver escpos-network no disponible. Instalá: npm install escpos-network'));
-    }
-    const device  = new EscposNetwork(areaConfig.ip, areaConfig.port || 9100);
-    const printer = new escpos.Printer(device, { encoding: areaConfig.encoding || 'CP858' });
-    const timeout = setTimeout(() => reject(new Error(`Timeout conectando a ${areaConfig.ip}:${areaConfig.port} (5s)`)), 5000);
-    device.open((openErr) => {
-      clearTimeout(timeout);
-      if (openErr) return reject(new Error(`Error conectando a ${areaConfig.ip}: ${openErr.message}`));
-      try {
-        printer.font('a').align('lt').size(1, 1).text(ticketText).cut().close();
-        resolve();
-      } catch (printErr) {
-        reject(new Error(`Error durante impresión en red: ${printErr.message}`));
-      }
-    });
-  });
-}
+/** Texto plano → bytes con corte de papel (tickets de caja). */
+const textToEscpos = (text) => Buffer.concat([
+  Buffer.from([0x1b, 0x40, 0x1b, 0x74, 19]), encode(text), Buffer.from([0x0a, 0x1b, 0x64, 4, 0x1d, 0x56, 0x42, 0]),
+]);
 
 // ── printTicket: función principal ────────────────────────────
 // Intenta impresora física primero; si falla → fallback HTML.
@@ -274,13 +251,21 @@ async function printTicket(order, area, config = {}) {
       const escText = _buildEscposText(order, a, config);
       try {
         if (areaConfig.type === 'usb') {
-          await _printViaUSB(escText, areaConfig);
+          await sendUsb(textToEscpos(escText), areaConfig);
           logger.info(`🖨️  [Printer] [${a}] ✓ USB`);
           results.push({ area: a, success: true, method: 'usb' });
           continue;
         }
+        if (areaConfig.type === 'windows') {
+          const system = require('./system-printer').getSystemPrinter();
+          if (!system || !areaConfig.printerName) throw new Error('Falta elegir la impresora de Windows');
+          const r = await system.print(html, areaConfig.printerName);
+          if (!r || !r.success) throw new Error((r && r.errorType) || 'Windows no pudo imprimir');
+          results.push({ area: a, success: true, method: 'windows' });
+          continue;
+        }
         if (areaConfig.type === 'network') {
-          await _printViaNetwork(escText, areaConfig);
+          await sendTcp(textToEscpos(escText), areaConfig);
           logger.info(`🖨️  [Printer] [${a}] ✓ Network (${areaConfig.ip})`);
           results.push({ area: a, success: true, method: 'network' });
           continue;
@@ -317,45 +302,14 @@ function _isPrintJobDuplicate(orderId) {
   return !!ts && (Date.now() - ts) < 12000;
 }
 
-// ── splitAndPrint — Separador de comandas por área ────────────
-// Recibe un pedido con items mixtos y genera UN ticket por área.
-// Nunca lanza excepción (fire-and-forget seguro).
-async function splitAndPrint(order, config, notify, onlyItems = null) {
-  _registerPrintJob(order.id);
-
-  const baseOrder = onlyItems ? { ...order, items: onlyItems } : order;
-  const allItems  = baseOrder.items || [];
-  const AREAS     = ['cocina', 'bar', 'caja'];
-
-  for (const area of AREAS) {
-    const itemsArea = area === 'caja'
-      ? allItems  // caja imprime todos los items del pedido
-      : allItems.filter(i => (i.area || 'cocina').toLowerCase() === area);
-    if (itemsArea.length === 0) continue;
-
-    logger.info(`🖨️ Procesando comanda de: ${area.toUpperCase()}`);
-
-    const areaOrder = { ...baseOrder, items: itemsArea };
-    try {
-      const results = await printTicket(areaOrder, area, config);
-      const r = results.find(x => x.area === area);
-      if (r && r.method === 'fallback-web' && r.html) {
-        await new Promise(resolve => setTimeout(resolve, 800));
-        notify('print:ticket', { area, html: r.html, orderId: order.id });
-      }
-    } catch (printErr) {
-      logger.error(`❌ Error imprimiendo área ${area}:`, printErr.message);
-    }
-  }
-}
-
 module.exports = {
   loadPrinterConfigFromDB,
   getPrinterConfig,
   getDefaultPrinterConfig,
   printTicket,
   buildTicketHTML,
-  splitAndPrint,
+  sendUsb,
+  usbIdOf,
   _registerPrintJob,
   _isPrintJobDuplicate,
   EscposUSB: () => EscposUSB   // getter lazy para evitar problemas de referencia
